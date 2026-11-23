@@ -1,0 +1,24 @@
+{
+  "note": "Social, directory and link-in-bio sites. Many businesses share them, so they never count as the same website, and Find email skips them.",
+  "domains": [
+    "facebook.com",
+    "m.facebook.com",
+    "instagram.com",
+    "linktr.ee",
+    "yelp.com",
+    "x.com",
+    "twitter.com",
+    "linkedin.com",
+    "tiktok.com",
+    "youtube.com",
+    "nextdoor.com",
+    "angi.com",
+    "homeadvisor.com",
+    "thumbtack.com",
+    "bbb.org",
+    "google.com",
+    "business.site",
+    "sites.google.com",
+    "yellowpages.com"
+  ]
+}

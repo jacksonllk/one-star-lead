@@ -1,0 +1,108 @@
+/**
+ * Turns the 20 search results into the businesses worth pulling reviews for (spec section 4, step 2),
+ * and each business's reviews into the recent bad ones (step 4).
+ */
+import type { Settings } from "./settings";
+import sharedSites from "./shared-sites.json";
+import type { Business, Review, Skipped } from "./types";
+
+const SHARED_DOMAINS = new Set(sharedSites.domains);
+
+/** The website's host without "www.", or null when there is no usable website. */
+export function websiteDomain(website: string | null): string | null {
+  if (!website) return null;
+  try {
+    const url = new URL(/^https?:\/\//i.test(website) ? website : `https://${website}`);
+    return url.hostname.toLowerCase().replace(/^www\./, "") || null;
+  } catch {
+    return null;
+  }
+}
+
+/** True for social, directory and link-in-bio sites (shared-sites.json), including their subdomains. */
+export function isSharedSite(domain: string): boolean {
+  const parts = domain.split(".");
+  for (let i = 0; i < parts.length - 1; i++) {
+    if (SHARED_DOMAINS.has(parts.slice(i).join("."))) return true;
+  }
+  return false;
+}
+
+/** The domain that marks two results as the same business: their own website's domain. Shared sites never count. */
+function ownDomain(website: string | null): string | null {
+  const domain = websiteDomain(website);
+  return domain && !isSharedSite(domain) ? domain : null;
+}
+
+/** The most common country among the results, ignoring results without one. Ties go to the first seen. */
+export function mainCountry(businesses: Business[]): string | null {
+  const counts = new Map<string, number>();
+  for (const b of businesses) if (b.country) counts.set(b.country, (counts.get(b.country) ?? 0) + 1);
+  let best: string | null = null;
+  for (const [country, n] of counts) if (best === null || n > counts.get(best)!) best = country;
+  return best;
+}
+
+/**
+ * Skips closed businesses, results in another country (a city name such as Leeds exists in the UK and the US,
+ * and searches run from the US), duplicate websites (keeping the one with more reviews) and review counts out of range.
+ * Keeps up to `maxBusinesses`, in the order Google returned them. Every skip has a reason.
+ */
+export function filterBusinesses(
+  businesses: Business[],
+  settings: Pick<Settings, "minReviews" | "maxReviews" | "maxBusinesses">,
+): { kept: Business[]; skipped: Skipped[] } {
+  const skipped: Skipped[] = [];
+  const country = mainCountry(businesses);
+  const otherCountry = (b: Business) => b.country !== null && country !== null && b.country !== country;
+
+  // For each website domain, the business with the most reviews. The first one wins a tie.
+  const bestForDomain = new Map<string, Business>();
+  for (const b of businesses) {
+    const domain = ownDomain(b.website);
+    if (!domain || b.closed || otherCountry(b)) continue;
+    const best = bestForDomain.get(domain);
+    if (!best || b.reviewCount > best.reviewCount) bestForDomain.set(domain, b);
+  }
+
+  const kept: Business[] = [];
+  for (const b of businesses) {
+    const domain = ownDomain(b.website);
+    if (b.closed) skipped.push({ name: b.name, reason: "closed" });
+    else if (otherCountry(b)) skipped.push({ name: b.name, reason: "other_country" });
+    else if (domain && bestForDomain.get(domain) !== b) skipped.push({ name: b.name, reason: "same_website" });
+    else if (b.reviewCount < settings.minReviews) skipped.push({ name: b.name, reason: "too_few_reviews" });
+    else if (b.reviewCount > settings.maxReviews) skipped.push({ name: b.name, reason: "too_many_reviews" });
+    else if (kept.length < settings.maxBusinesses) kept.push(b);
+  }
+  return { kept, skipped };
+}
+
+/** True when `isoDate` falls within the last `months` months before `now`. Missing or broken dates do not count. */
+export function isRecent(isoDate: string | null, now: Date, months: number): boolean {
+  if (!isoDate) return false;
+  const posted = new Date(isoDate);
+  if (Number.isNaN(posted.getTime())) return false;
+  const cutoff = new Date(now);
+  cutoff.setUTCMonth(cutoff.getUTCMonth() - months);
+  return posted >= cutoff && posted <= now;
+}
+
+/**
+ * Keeps reviews rated 2 or lower, with text, from the last `recentMonths` months.
+ * Keeps at most `maxBadReviews`, newest first, and cuts each text to `reviewChars` characters.
+ */
+export function keepBadReviews(
+  reviews: Review[],
+  now: Date,
+  settings: Pick<Settings, "recentMonths" | "maxBadReviews" | "reviewChars">,
+): Review[] {
+  const cut = (s: string) => (s.length > settings.reviewChars ? s.slice(0, settings.reviewChars) : s);
+  return reviews
+    .filter((r) => r.rating !== null && r.rating <= 2)
+    .filter((r) => r.text.trim() !== "")
+    .filter((r) => isRecent(r.isoDate, now, settings.recentMonths))
+    .sort((a, b) => Date.parse(b.isoDate ?? "") - Date.parse(a.isoDate ?? ""))
+    .slice(0, settings.maxBadReviews)
+    .map((r) => ({ ...r, text: cut(r.text), textEnglish: r.textEnglish === null ? null : cut(r.textEnglish) }));
+}
