@@ -1,0 +1,3 @@
+# Known false positives. Each line is a gitleaks fingerprint: commit:file:rule:line.
+# tests/visitor-key.test.ts: a made-up test key for the cookie seal test, not a real credential.
+9af4f76b82588b2d7b1d1a3a20d4eeb754fe48c3:tests/visitor-key.test.ts:generic-api-key:6

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { cleanPastedKey, keyCookieOptions, openKey, sealKey } from "@/lib/visitor-key";
 
 const SECRET = "a-test-session-secret-that-is-long-enough-0123";
-const KEY = "synthetic_test_key_0123456789abcdef";
+const KEY = "synthetic_test_key_0123456789abcdef"; // gitleaks:allow (made-up test key)
 
 describe("visitor key cookie (test 6)", () => {
   it("opens what it sealed", () => {
