@@ -12,7 +12,8 @@ import type { Business, Review } from "./types";
 export const APP_TAG = "one-star-lead";
 
 export type ScrapeApi = {
-  scrape(body: WebScrapeParams): PromiseLike<{ parsed: ParsedOutput }>;
+  /** `key_metadata.credits_consumed` is the credit use context.dev reports for the call. */
+  scrape(body: WebScrapeParams): PromiseLike<{ parsed: ParsedOutput; key_metadata?: { credits_consumed: number } }>;
 };
 
 /** A client for one key: the visitor's, or the server's own for self-hosters and the ready examples. */
@@ -39,12 +40,12 @@ export async function searchBusinesses(api: ScrapeApi, business: string, city: s
   return toBusinesses(response.parsed);
 }
 
-/** The business's lowest-rated reviews, stripped of reviewer data. */
-export async function pullLowestReviews(api: ScrapeApi, business: Business, limit: number): Promise<Review[]> {
+/** The business's newest reviews, up to `limit`, stripped of reviewer data. One call, whatever the limit. */
+export async function pullNewestReviews(api: ScrapeApi, business: Business, limit: number): Promise<Review[]> {
   const response = await api.scrape({
     url: business.reviewsUrl,
     formats: { parse: true },
-    parseParams: { type: "prebuilt", parser: "google-maps-reviews", sort: "lowest", limit },
+    parseParams: { type: "prebuilt", parser: "google-maps-reviews", sort: "newest", limit },
     tags: [APP_TAG],
   });
   return toReviews(response.parsed);

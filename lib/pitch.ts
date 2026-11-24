@@ -9,7 +9,8 @@ import type { Review } from "./types";
 /** Theme names per review id, as the classifier returned them after validation. A missing id means off topic. */
 export type Labels = Record<string, string[]>;
 
-export type ThemeCount = { name: string; count: number; pitch: boolean };
+/** `id` is the key of the theme in themes.json, used in page addresses (?complaint=unreachable). */
+export type ThemeCount = { id: string; name: string; short: string; count: number; pitch: boolean };
 
 export type ThemeCounts = {
   /** Kept bad reviews: the M in "N of M". */
@@ -21,7 +22,9 @@ export type ThemeCounts = {
 
 export function countThemes(reviews: Review[], labels: Labels, business: BusinessType): ThemeCounts {
   const pitchNames = new Set(business.themes.map((t) => t.name));
-  const names = [...business.themes.map((t) => t.name), ...business.shared.map((t) => t.name)];
+  const all = [...business.themes, ...business.shared];
+  const byName = new Map(all.map((t) => [t.name, t]));
+  const names = all.map((t) => t.name);
   const counts = new Map(names.map((n) => [n, 0]));
   let offTopic = 0;
   for (const review of reviews) {
@@ -30,9 +33,9 @@ export function countThemes(reviews: Review[], labels: Labels, business: Busines
     for (const name of new Set(themes)) counts.set(name, counts.get(name)! + 1);
   }
   const themes = names
-    .map((name, order) => ({ name, count: counts.get(name)!, pitch: pitchNames.has(name), order }))
+    .map((name, order) => ({ id: byName.get(name)!.id, name, short: byName.get(name)!.short, count: counts.get(name)!, pitch: pitchNames.has(name), order }))
     .sort((a, b) => b.count - a.count || a.order - b.order)
-    .map(({ name, count, pitch }) => ({ name, count, pitch }));
+    .map(({ id, name, short, count, pitch }) => ({ id, name, short, count, pitch }));
   return { total: reviews.length, themes, offTopic };
 }
 

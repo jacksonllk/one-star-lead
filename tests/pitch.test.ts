@@ -103,11 +103,11 @@ describe("theme counts", () => {
   it("counts each theme once per review, most mentions first, ties in themes.json order", () => {
     expect(counts.total).toBe(9);
     expect(counts.themes.slice(0, 5)).toEqual([
-      { name: "Missed or vague arrival times", count: 4, pitch: true },
-      { name: "Price and billing surprises", count: 4, pitch: true },
-      { name: "Quotes never followed up", count: 3, pitch: true },
-      { name: "Calls and messages go unanswered", count: 2, pitch: true },
-      { name: "Work or service quality", count: 1, pitch: false },
+      { id: "arrival", name: "Missed or vague arrival times", short: "Missed arrivals", count: 4, pitch: true },
+      { id: "price", name: "Price and billing surprises", short: "Price surprises", count: 4, pitch: true },
+      { id: "quote", name: "Quotes never followed up", short: "No quote follow-up", count: 3, pitch: true },
+      { id: "unreachable", name: "Calls and messages go unanswered", short: "Unanswered calls", count: 2, pitch: true },
+      { id: "quality", name: "Work or service quality", short: "Poor work", count: 1, pitch: false },
     ]);
     expect(counts.offTopic).toBe(2);
   });
@@ -121,7 +121,7 @@ describe("theme counts", () => {
 describe("drafts (test 5)", () => {
   const counts = countThemes(reviews, labels, home);
   const pitch = pitchTheme(counts, home)!;
-  const drafts = fillDrafts(pitch, counts.total, { ...DEFAULT_SETTINGS, senderName: "Sam" });
+  const drafts = fillDrafts(pitch, counts.total, { recentMonths: 12, senderName: "Sam" });
   const numbers = (s: string) => (s.match(/\d+/g) ?? []).map(Number);
 
   it("uses the top pitch theme", () => {

@@ -29,7 +29,7 @@ export function maskLead(lead: Lead, rank: number, searched: string, themes: The
     badReviews: lead.badReviews.length,
     enough: lead.enough,
     ownerReplied: lead.ownerReplied,
-    themes: themes.map(({ name, count, pitch }) => ({ name, count, pitch })),
+    themes: themes.map(({ id, name, short, count, pitch }) => ({ id, name, short, count, pitch })),
   };
 }
 

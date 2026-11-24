@@ -1,8 +1,9 @@
 {
-  "about": "Complaint themes, and the business types that use them. Edit an angle or offer to sell your own product. {audience} in an offer becomes the business type's audience. Keywords are phrases matched as whole words (a plural ending also matches), or patterns starting with \"re:\". A match right after \"no\", \"not\" or \"never\" in the same sentence does not count. Reviews are read in English (Google's translation is used for other languages). A theme with \"pitch\": false is counted but never used as the pitch. A search for a business type not listed here uses the \"general\" type.",
+  "about": "Complaint themes, and the business types that use them. Edit an angle or offer to sell your own product. {audience} in an offer becomes the business type's audience. Keywords are phrases matched as whole words (a plural ending also matches), or patterns starting with \"re:\". A match right after \"no\", \"not\" or \"never\" in the same sentence does not count. Reviews are read in English (Google's translation is used for other languages). \"short\" is the label in chips and tables, under 24 characters. A theme with \"pitch\": false is counted but never used as the pitch. A search for a business type not listed here uses the \"general\" type.",
   "themes": {
     "arrival": {
       "name": "Missed or vague arrival times",
+      "short": "Missed arrivals",
       "phrase": "missed or vague arrival times",
       "sentence": "a visit was missed, or nobody said when the team would arrive",
       "angle": "Automatic arrival-time text updates",
@@ -40,6 +41,7 @@
     },
     "wait": {
       "name": "Long waits",
+      "short": "Long waits",
       "phrase": "long waits",
       "sentence": "they waited much longer than they should have",
       "angle": "Wait-time text updates",
@@ -70,6 +72,7 @@
     },
     "delay": {
       "name": "Work took longer than promised",
+      "short": "Slow work",
       "phrase": "work that took longer than promised",
       "sentence": "the work took much longer than they were promised",
       "angle": "Progress text updates",
@@ -99,6 +102,7 @@
     },
     "price": {
       "name": "Price and billing surprises",
+      "short": "Price surprises",
       "phrase": "surprises on the price or the bill",
       "sentence": "the final price was higher than expected or not explained",
       "angle": "Clear upfront pricing",
@@ -145,6 +149,7 @@
     },
     "quote": {
       "name": "Quotes never followed up",
+      "short": "No quote follow-up",
       "phrase": "quotes that were never followed up",
       "sentence": "they asked for a quote or estimate and never heard back",
       "angle": "Quote follow-up reminders",
@@ -172,6 +177,7 @@
     },
     "unreachable": {
       "name": "Calls and messages go unanswered",
+      "short": "Unanswered calls",
       "phrase": "calls and messages that went unanswered",
       "sentence": "they could not reach anyone by phone or message",
       "angle": "Missed-call text-back and instant replies",
@@ -216,6 +222,7 @@
     },
     "booking": {
       "name": "Booking and scheduling problems",
+      "short": "Booking problems",
       "phrase": "booking and scheduling problems",
       "sentence": "their booking was lost, mixed up or hard to make",
       "angle": "Online booking with reminders",
@@ -253,6 +260,7 @@
     },
     "cancel": {
       "name": "Billing and cancellation problems",
+      "short": "Billing and cancelling",
       "phrase": "billing and cancellation problems",
       "sentence": "they were billed after cancelling, or cancelling was hard",
       "angle": "Easy online cancellation and billing reminders",
@@ -282,6 +290,7 @@
     },
     "updates": {
       "name": "No updates on progress",
+      "short": "No updates",
       "phrase": "a lack of progress updates",
       "sentence": "nobody told them what was happening or when it would be done",
       "angle": "Status text updates",
@@ -310,6 +319,7 @@
     },
     "notfixed": {
       "name": "Problem not fixed the first time",
+      "short": "Repeat problems",
       "phrase": "problems that came back after the work",
       "sentence": "the problem came back after the work was done",
       "angle": "Follow-up check-in messages",
@@ -335,6 +345,7 @@
     },
     "order": {
       "name": "Wrong or missing orders",
+      "short": "Wrong orders",
       "phrase": "wrong or missing orders",
       "sentence": "their order was wrong, missing items or never arrived",
       "angle": "Order confirmation and tracking messages",
@@ -362,6 +373,7 @@
     },
     "stock": {
       "name": "Items out of stock",
+      "short": "Out of stock",
       "phrase": "items that were out of stock",
       "sentence": "what they came for was out of stock or not as listed",
       "angle": "Live stock checks online",
@@ -384,6 +396,7 @@
     },
     "returns": {
       "name": "Problems with returns and refunds",
+      "short": "Refund problems",
       "phrase": "problems with returns and refunds",
       "sentence": "getting a return or refund was slow or refused",
       "angle": "Simple returns and refund tracking",
@@ -409,6 +422,7 @@
     },
     "maintenance": {
       "name": "Maintenance requests ignored",
+      "short": "Ignored repairs",
       "phrase": "maintenance requests that were ignored",
       "sentence": "repair requests were ignored or took weeks",
       "angle": "Maintenance request tracking",
@@ -435,6 +449,7 @@
     },
     "crowded": {
       "name": "Crowded classes or broken equipment",
+      "short": "Crowded or broken",
       "phrase": "crowded classes or broken equipment",
       "sentence": "it was overcrowded or the equipment was broken",
       "angle": "Class booking with a spot limit",
@@ -459,6 +474,7 @@
     },
     "quality": {
       "name": "Work or service quality",
+      "short": "Poor work",
       "pitch": false,
       "keywords": [
         "poor quality",
@@ -480,6 +496,7 @@
     },
     "rude": {
       "name": "Rude or pushy staff",
+      "short": "Rude staff",
       "pitch": false,
       "keywords": [
         "rude",
@@ -498,6 +515,7 @@
     },
     "cleanliness": {
       "name": "Cleanliness",
+      "short": "Cleanliness",
       "pitch": false,
       "keywords": [
         "dirty",

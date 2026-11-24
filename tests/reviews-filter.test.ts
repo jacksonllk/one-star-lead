@@ -2,12 +2,12 @@
 // and no reviewer data or owner reply text is ever kept.
 import { describe, expect, it } from "vitest";
 import { toReviews } from "@/lib/adapter";
-import { isRecent, keepBadReviews } from "@/lib/filter";
+import { isRecent, keepBadReviews, prepareReviews } from "@/lib/filter";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
 import { FAKE_REVIEWER, mapsReviewsParsed, NOW, REPLY_WITH_CONTACT } from "./fixtures/synthetic";
 
 const all = toReviews(mapsReviewsParsed());
-const kept = keepBadReviews(all, NOW, DEFAULT_SETTINGS);
+const kept = keepBadReviews(all, NOW, { ...DEFAULT_SETTINGS, recentMonths: 12 });
 
 describe("reviews filter (test 2)", () => {
   it("reads all 30 reviews", () => {
@@ -23,15 +23,23 @@ describe("reviews filter (test 2)", () => {
     }
   });
 
-  it("keeps the 12 newest of the 16 that qualify", () => {
+  it("keeps every one of the 16 that qualify, newest first", () => {
     const qualifying = all.filter(
       (r) => r.rating !== null && r.rating <= 2 && r.text.trim() && isRecent(r.isoDate, NOW, 12),
     );
     expect(qualifying).toHaveLength(16);
-    expect(kept).toHaveLength(12);
+    expect(kept).toHaveLength(16);
     const keptDates = kept.map((r) => Date.parse(r.isoDate!));
     expect(keptDates).toEqual([...keptDates].sort((a, b) => b - a));
-    expect(kept.map((r) => r.id)).not.toContain("review-19"); // 360 days old: qualifies, but is not among the 12 newest
+  });
+
+  it("keeps all ratings from the last 2 years for the period stats, with text only on bad ones", () => {
+    const prepared = prepareReviews(all, NOW, DEFAULT_SETTINGS);
+    expect(prepared.every((r) => isRecent(r.isoDate, NOW, 24))).toBe(true);
+    expect(prepared.some((r) => r.rating === 3)).toBe(true);
+    for (const r of prepared) if (r.rating! >= 3) expect(r.text).toBe("");
+    expect(prepared.map((r) => r.id)).not.toContain("review-12"); // 800 days old
+    expect(prepared.map((r) => r.id)).not.toContain("review-21"); // no rating
   });
 
   it("drops old, rating-only, blank and unrated reviews", () => {

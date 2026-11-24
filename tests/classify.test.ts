@@ -57,7 +57,7 @@ describe("classifier (test 3)", () => {
   it("counts from labels, never from numbers the model writes", () => {
     const { ids } = buildPrompt(reviews.slice(0, 1), themes);
     const labels = readLabels('{"labels":[{"id":"r1","themes":["Price and billing surprises"]}],"counts":{"Price and billing surprises":40}}', ids, themes);
-    expect(countThemes(reviews.slice(0, 1), labels, set).themes[0]).toEqual({ name: "Price and billing surprises", count: 1, pitch: true });
+    expect(countThemes(reviews.slice(0, 1), labels, set).themes[0]).toEqual({ id: "price", name: "Price and billing surprises", short: "Price surprises", count: 1, pitch: true });
   });
 
   it("reads a reply wrapped in a code fence, and treats an unreadable reply as all off topic", () => {

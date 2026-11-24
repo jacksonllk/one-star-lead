@@ -88,21 +88,32 @@ export function isRecent(isoDate: string | null, now: Date, months: number): boo
   return posted >= cutoff && posted <= now;
 }
 
+/** Reviews older than this never count: the longest period a results page offers is 2 years. */
+export const MAX_PERIOD_MONTHS = 24;
+
+/** True for a bad review: 1 or 2 stars. */
+export const isBad = (r: Review) => r.rating !== null && r.rating <= 2;
+
 /**
- * Keeps reviews rated 2 or lower, with text, from the last `recentMonths` months.
- * Keeps at most `maxBadReviews`, newest first, and cuts each text to `reviewChars` characters.
+ * Keeps every review from the last 2 years, newest first, for the period stats (spec section 4).
+ * Only bad reviews keep their text, cut to `reviewChars`: good and neutral ones are only counted, so their text is dropped.
  */
-export function keepBadReviews(
-  reviews: Review[],
-  now: Date,
-  settings: Pick<Settings, "recentMonths" | "maxBadReviews" | "reviewChars">,
-): Review[] {
+export function prepareReviews(reviews: Review[], now: Date, settings: Pick<Settings, "reviewChars">): Review[] {
   const cut = (s: string) => (s.length > settings.reviewChars ? s.slice(0, settings.reviewChars) : s);
   return reviews
-    .filter((r) => r.rating !== null && r.rating <= 2)
-    .filter((r) => r.text.trim() !== "")
-    .filter((r) => isRecent(r.isoDate, now, settings.recentMonths))
+    .filter((r) => r.rating !== null && isRecent(r.isoDate, now, MAX_PERIOD_MONTHS))
     .sort((a, b) => Date.parse(b.isoDate ?? "") - Date.parse(a.isoDate ?? ""))
-    .slice(0, settings.maxBadReviews)
-    .map((r) => ({ ...r, text: cut(r.text), textEnglish: r.textEnglish === null ? null : cut(r.textEnglish) }));
+    .map((r) =>
+      isBad(r)
+        ? { ...r, text: cut(r.text), textEnglish: r.textEnglish === null ? null : cut(r.textEnglish) }
+        : { ...r, text: "", textEnglish: null },
+    );
+}
+
+/**
+ * The bad reviews with text from the last `months` months, newest first.
+ * Kept for the share view and older tests. The results pages use lib/stats.ts.
+ */
+export function keepBadReviews(reviews: Review[], now: Date, settings: Pick<Settings, "recentMonths" | "reviewChars">): Review[] {
+  return prepareReviews(reviews, now, settings).filter((r) => isBad(r) && r.text.trim() !== "" && isRecent(r.isoDate, now, settings.recentMonths));
 }

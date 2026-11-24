@@ -6,6 +6,8 @@ import themesFile from "../themes.json";
 
 type ThemeEntry = {
   name: string;
+  /** The label in chips and tables. Falls back to the name. */
+  short?: string;
   pitch?: boolean;
   phrase?: string;
   sentence?: string;
@@ -23,6 +25,7 @@ export type ThemesConfig = { themes: Record<string, ThemeEntry>; sharedThemes: s
 export type PitchTheme = {
   id: string;
   name: string;
+  short: string;
   /** Fits "{n} recent reviews mention {phrase}". */
   phrase: string;
   /** Fits "{n} of the {M} bad reviews … say {sentence}." */
@@ -36,7 +39,7 @@ export type PitchTheme = {
 };
 
 /** A theme that is counted but never pitched, such as rude staff. */
-export type SharedTheme = { id: string; name: string; keywords: string[] };
+export type SharedTheme = { id: string; name: string; short: string; keywords: string[] };
 
 export type BusinessType = {
   id: string;
@@ -66,6 +69,7 @@ function buildType(entry: TypeEntry, config: ThemesConfig): BusinessType {
     return {
       id,
       name: t.name,
+      short: t.short ?? t.name,
       phrase: t.phrase,
       sentence: t.sentence,
       angle: t.angle,
@@ -77,7 +81,7 @@ function buildType(entry: TypeEntry, config: ThemesConfig): BusinessType {
   const shared = config.sharedThemes.map((id): SharedTheme => {
     const t = config.themes[id];
     if (!t) throw new Error(`themes.json: shared theme "${id}" is missing`);
-    return { id, name: t.name, keywords: t.keywords };
+    return { id, name: t.name, short: t.short ?? t.name, keywords: t.keywords };
   });
   return { id: entry.id, label: entry.label, audience: entry.audience, themes, shared };
 }
@@ -111,6 +115,13 @@ export function businessTypeFor(typed: string, config: ThemesConfig = THEMES): B
     }
   }
   return best ? { type: buildType(best.entry, config), listed: true } : { type: buildType(general, config), listed: false };
+}
+
+/** A business type by its id, as saved with a search. Unknown ids get the general type. */
+export function businessTypeById(id: string, config: ThemesConfig = THEMES): BusinessType {
+  const entry = config.businessTypes.find((b) => b.id === id) ?? config.businessTypes.find((b) => b.id === GENERAL_TYPE_ID);
+  if (!entry) throw new Error('themes.json: the "general" business type is missing');
+  return buildType(entry, config);
 }
 
 /** Every theme name a review can be labelled with for this business type: its pitch themes, then the shared ones. */

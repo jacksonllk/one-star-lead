@@ -9,14 +9,12 @@ export type Settings = {
   minReviews: number;
   /** Skip businesses with more reviews than this. Very large counts are likely big companies. */
   maxReviews: number;
-  /** Only bad reviews from the last this-many months count. */
+  /** The period a results page opens on, in months: 3, 6, 12 or 24. Changing it on the page needs no new call. */
   recentMonths: number;
   /** Businesses kept per search. */
   maxBusinesses: number;
-  /** Lowest-rated reviews pulled per business. */
+  /** Newest reviews pulled per business, in one call. The longest period counts only what these reach back to. */
   reviewsPulled: number;
-  /** Bad reviews kept per business. */
-  maxBadReviews: number;
   /** Each kept review is cut to this many characters. */
   reviewChars: number;
   /** Signs the email draft. */
@@ -26,10 +24,9 @@ export type Settings = {
 export const DEFAULT_SETTINGS: Settings = {
   minReviews: 30,
   maxReviews: 3000,
-  recentMonths: 12,
+  recentMonths: 6,
   maxBusinesses: 10,
-  reviewsPulled: 30,
-  maxBadReviews: 12,
+  reviewsPulled: 100,
   reviewChars: 600,
   senderName: "",
 };
