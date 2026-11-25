@@ -3,6 +3,9 @@
  * Tests pass a fake with the same shape, so CI never calls the live API.
  * Every call is a `POST /web/scrape` with a prebuilt parser and the app tag.
  */
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import ContextDev from "context.dev";
 import type { WebScrapeParams } from "context.dev/resources";
 import { toBusinesses, toReviews, type ParsedOutput } from "./adapter";
@@ -20,7 +23,61 @@ export type ScrapeApi = {
 export function createScrapeApi(apiKey: string): ScrapeApi {
   // One retry at most: the visitor is waiting on this request.
   const client = new ContextDev({ apiKey, maxRetries: 1 });
-  return { scrape: (body) => client.web.scrape(body) };
+  const api: ScrapeApi = { scrape: (body) => client.web.scrape(body) };
+  return savingResponsesOn() ? withSavedResponses(api, SAVED_RESPONSES_DIR) : api;
+}
+
+/**
+ * Where SAVE_RESPONSES writes. Git ignores this folder because the files hold Google's review text and reviewer details.
+ */
+export const SAVED_RESPONSES_DIR = "tests/fixtures/local";
+
+/**
+ * A developer switch, off by default. SAVE_RESPONSES=true saves each live response once, so code can be fixed and
+ * tuned on real data without paying for the same search again. It never runs in production.
+ */
+export function savingResponsesOn(env: Record<string, string | undefined> = process.env): boolean {
+  return env.SAVE_RESPONSES === "true" && env.NODE_ENV !== "production";
+}
+
+/**
+ * Writes each response to `dir` with the request that produced it. An existing file is kept, so the first real
+ * response stays the fixed input for offline runs. Delete a file to save that request again. A failed write is
+ * logged and never fails the search.
+ */
+export function withSavedResponses(api: ScrapeApi, dir: string): ScrapeApi {
+  return {
+    async scrape(body) {
+      const response = await api.scrape(body);
+      const path = join(dir, savedResponseName(body));
+      try {
+        if (!existsSync(path)) {
+          mkdirSync(dir, { recursive: true });
+          const saved = { savedAt: new Date().toISOString(), request: body, response };
+          writeFileSync(path, JSON.stringify(saved, null, 2));
+          console.info(`Saved the context.dev response to ${path}.`);
+        }
+      } catch (error) {
+        console.error(`Could not save the context.dev response to ${path}.`, error);
+      }
+      return response;
+    },
+  };
+}
+
+/**
+ * The file name for one request: the parser, the search words when the URL has them, and a hash of the whole
+ * request. The same request always gets the same name. Example: google-maps-plumbers-in-austin-tx-1a2b3c4d5e6f.json.
+ */
+export function savedResponseName(body: WebScrapeParams): string {
+  const parser = body.parseParams && "parser" in body.parseParams ? body.parseParams.parser : "scrape";
+  const words = decodeURIComponent(new URL(body.url).pathname.match(/\/maps\/search\/([^/]+)/)?.[1] ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 60);
+  const hash = createHash("sha256").update(JSON.stringify(body)).digest("hex").slice(0, 12);
+  return [parser, words, hash].filter(Boolean).join("-") + ".json";
 }
 
 /** The Google Maps search URL for "<business> in <city>", such as "plumbers in Austin, TX". */
