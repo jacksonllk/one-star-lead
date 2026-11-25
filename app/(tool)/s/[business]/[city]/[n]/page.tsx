@@ -44,7 +44,7 @@ async function BusinessContent({
   const { n } = await params;
   const { result } = await loadSearch(params);
   const index = Number(n);
-  if (!result || !result.leads.some((l) => l.index === index)) notFound();
+  if (!result || !result.kept.some((k) => k.index === index)) notFound();
   const settings = loadSettings();
   return (
     <SearchView

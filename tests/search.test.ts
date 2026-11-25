@@ -3,32 +3,47 @@ import { describe, expect, it } from "vitest";
 import { keywordClassifier } from "@/lib/classifier";
 import { MAX_QUOTE_WORDS, quoteFor, quotesForTheme } from "@/lib/quotes";
 import { createSampleApi } from "@/lib/sample-data";
-import { isCurrentResult, runSearch, searchKey } from "@/lib/search";
-import { complaintCount, leadStats, marketStats, parsePeriod, PERIODS, periodLabel, rankForPeriod } from "@/lib/stats";
+import { findBusinesses, isCurrentSearch, isSavedLead, leadKey, pullLead, runSearch, searchKey, splitReviews } from "@/lib/search";
+import { loadSearchResult, saveLead } from "@/lib/search-store";
+import { createMemoryStore } from "@/lib/store/memory";
+import { complaintCount, leadStats, marketStats, parsePeriod, pendingBusinesses, PERIODS, periodLabel, rankForPeriod } from "@/lib/stats";
 import { businessTypeFor } from "@/lib/themes";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
 import type { Review } from "@/lib/types";
 
-const run = (business: string, city: string) =>
-  runSearch({ api: createSampleApi(), business, city, settings: DEFAULT_SETTINGS, classify: keywordClassifier });
+const run = (business: string, city: string, settings = DEFAULT_SETTINGS) =>
+  runSearch({ api: createSampleApi(), business, city, settings, classify: keywordClassifier });
 
 describe("a whole search on sample data", () => {
-  it("keeps up to 10 businesses in Google's order, with skips and their reasons", async () => {
+  it("keeps every business that passes the filter, in Google's order, with skips and their reasons", async () => {
     const result = await run("plumbers", "Austin, TX");
     expect(result.typeId).toBe("home-services");
     expect(result.listed).toBe(true);
-    expect(result.leads.length).toBe(10);
+    expect(result.leads.length).toBe(result.kept.length);
+    expect(result.kept.length + result.skipped.length).toBe(20);
+    expect(result.kept.map((k) => k.index)).toEqual(result.kept.map((_, i) => i + 1));
     expect(result.leads.map((l) => l.index)).toEqual([...result.leads.map((l) => l.index)].sort((a, b) => a - b));
     expect(result.skipped.map((s) => s.reason).sort()).toEqual(["closed", "same_website", "too_few_reviews", "too_many_reviews"]);
     expect(result.failed).toEqual([]);
   });
 
-  it("stores reviews from the last 2 years, with text only on bad ones and no reviewer data", async () => {
+  it("keeps bad reviews whole and only the day and stars of the others, with no reviewer data", async () => {
     const result = await run("dentists", "Leeds, UK");
     for (const lead of result.leads) {
-      for (const r of lead.reviews) if (r.rating! >= 3) expect(r.text).toBe("");
+      for (const r of lead.badReviews) expect(r.rating).toBeLessThanOrEqual(2);
+      for (const [day, stars] of lead.otherRatings) {
+        expect(day).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+        expect(stars).toBeGreaterThanOrEqual(3);
+      }
     }
     expect(JSON.stringify(result)).not.toContain("Sample Reviewer");
+  });
+
+  it("splits reviews into bad ones and day-and-stars for the rest", () => {
+    const r = (id: string, rating: number | null, isoDate: string | null): Review => ({ id, rating, isoDate, text: "", textEnglish: null, language: null, ownerReplied: false });
+    const { badReviews, otherRatings } = splitReviews([r("a", 1, "2026-11-20T10:00:00Z"), r("b", 5, "2026-11-19T10:00:00Z"), r("c", 3, null), r("d", 2, "2026-11-01T10:00:00Z")]);
+    expect(badReviews.map((x) => x.id)).toEqual(["a", "d"]);
+    expect(otherRatings).toEqual([["2026-11-19", 5]]);
   });
 
   it("gives the same result for the same search, and uses general themes for an unlisted business", async () => {
@@ -39,16 +54,47 @@ describe("a whole search on sample data", () => {
   });
 
   it("treats a search saved by an older version as out of date", async () => {
-    const current = await run("plumbers", "Austin, TX");
-    expect(isCurrentResult(current)).toBe(true);
-    const old = { ...current, version: undefined, leads: current.leads.map((l) => ({ ...l, reviews: undefined, badReviews: [] })) };
-    expect(isCurrentResult(old)).toBe(false);
-    expect(isCurrentResult({ ...current, version: 1 })).toBe(false);
-    expect(isCurrentResult(null)).toBe(false);
+    const current = await findBusinesses({ api: createSampleApi(), business: "plumbers", city: "Austin, TX", settings: DEFAULT_SETTINGS });
+    expect(isCurrentSearch(current)).toBe(true);
+    expect(isCurrentSearch({ ...current, version: 2, kept: undefined, leads: [] })).toBe(false);
+    expect(isCurrentSearch(null)).toBe(false);
+    expect(isSavedLead({ lead: { reviews: [] } })).toBe(false);
+    expect(isSavedLead({ failed: true })).toBe(true);
   });
 
   it("finds a saved search whatever the case or spacing", () => {
     expect(searchKey(" Plumbers ", "Austin,  TX")).toBe(searchKey("plumbers", "austin, tx"));
+  });
+});
+
+describe("reading businesses one at a time", () => {
+  const steps = async () => {
+    const api = createSampleApi();
+    const search = await findBusinesses({ api, business: "plumbers", city: "Austin, TX", settings: DEFAULT_SETTINGS });
+    const store = createMemoryStore();
+    await store.set(searchKey("plumbers", "Austin, TX"), search);
+    return { api, search, store };
+  };
+
+  it("loads a search with the businesses read so far, and lists the rest as still to read", async () => {
+    const { api, search, store } = await steps();
+    const first = await pullLead({ api, search, kept: search.kept[0], settings: DEFAULT_SETTINGS, classify: keywordClassifier });
+    await saveLead(store, search.id, 1, { lead: first });
+    await saveLead(store, search.id, 2, { failed: true });
+
+    const result = (await loadSearchResult(store, " Plumbers", "austin, tx"))!;
+    expect(result.leads.map((l) => l.index)).toEqual([1]);
+    expect(result.failed).toEqual([2]);
+    expect(pendingBusinesses(result).map((k) => k.index)).toEqual(search.kept.slice(2).map((k) => k.index));
+  });
+
+  it("never mixes in businesses saved by an earlier run of the same search", async () => {
+    const { search, store } = await steps();
+    await saveLead(store, "an-earlier-run", 1, { failed: true });
+    expect(leadKey(search.id, 1)).not.toBe(leadKey("an-earlier-run", 1));
+    const result = (await loadSearchResult(store, "plumbers", "Austin, TX"))!;
+    expect(result.failed).toEqual([]);
+    expect(pendingBusinesses(result)).toHaveLength(search.kept.length);
   });
 });
 
@@ -70,8 +116,8 @@ describe("period stats", () => {
     }
   });
 
-  it("marks a busy business whose 100 newest reviews do not reach back to the period start", async () => {
-    const result = await run("plumbers", "Austin, TX");
+  it("marks a busy business whose newest reviews do not reach back to the period start", async () => {
+    const result = await run("plumbers", "Austin, TX", { ...DEFAULT_SETTINGS, reviewsPulled: 100 });
     const busy = result.leads.find((l) => l.business.reviewCount === 2400)!;
     expect(busy.coverageStart).not.toBeNull();
     expect(leadStats(busy, type, now, 24).partial).toBe(true);

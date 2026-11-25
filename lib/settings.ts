@@ -11,9 +11,12 @@ export type Settings = {
   maxReviews: number;
   /** The period a results page opens on, in months: 3, 6, 12 or 24. Changing it on the page needs no new call. */
   recentMonths: number;
-  /** Businesses kept per search. */
+  /** Businesses kept per search. A Maps search returns at most 20, so 20 keeps every one that passes the filter. */
   maxBusinesses: number;
-  /** Newest reviews pulled per business, in one call. The longest period counts only what these reach back to. */
+  /**
+   * Newest reviews pulled per business, in one call. 1,000 is the most context.dev returns, and any limit costs the
+   * same 1 credit (measured 25 Nov). The longest period counts only what these reach back to.
+   */
   reviewsPulled: number;
   /** Each kept review is cut to this many characters. */
   reviewChars: number;
@@ -25,8 +28,8 @@ export const DEFAULT_SETTINGS: Settings = {
   minReviews: 30,
   maxReviews: 3000,
   recentMonths: 6,
-  maxBusinesses: 10,
-  reviewsPulled: 100,
+  maxBusinesses: 20,
+  reviewsPulled: 1000,
   reviewChars: 600,
   senderName: "",
 };

@@ -1,4 +1,4 @@
-// Acceptance test 1: 20 search results become a list of up to 10, with a reason for every skip.
+// Acceptance test 1: 20 search results become a list of every business that passes the filter, with a reason for every skip.
 import { describe, expect, it } from "vitest";
 import { ParseFailed, toBusinesses } from "@/lib/adapter";
 import { filterBusinesses, isSharedSite, mainCountry, websiteDomain } from "@/lib/filter";
@@ -14,7 +14,7 @@ describe("search filter (test 1)", () => {
     expect(businesses[0]).toMatchObject({ name: "Northside Pipe Co", reviewCount: 630, phone: "+1 512-555-0101" });
   });
 
-  it("keeps 10, in Google's order", () => {
+  it("keeps every business that passes the filter, in Google's order", () => {
     expect(kept.map((b) => b.name)).toEqual([
       "Northside Pipe Co",
       "Lakeview Drains",
@@ -26,7 +26,17 @@ describe("search filter (test 1)", () => {
       "Metro Leak Pros",
       "Riverbend Plumbing",
       "Stonegate Drain Service",
+      "No Website Plumbing",
+      "Eleventh Eligible Plumbing",
+      "Twelfth Eligible Plumbing",
+      "Serves An Area Plumbing",
     ]);
+    expect(kept.length + skipped.length).toBe(20);
+  });
+
+  it("stops at the maxBusinesses setting", () => {
+    const capped = filterBusinesses(businesses, { ...DEFAULT_SETTINGS, maxBusinesses: 10 });
+    expect(capped.kept).toEqual(kept.slice(0, 10));
   });
 
   it("skips closed, duplicate-website and out-of-range businesses, each with a reason", () => {

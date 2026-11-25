@@ -57,10 +57,7 @@ export function SearchForm({
       </div>
       <p aria-live="polite" className="text-small mt-2 min-h-5">
         {pending ? (
-          <span className="text-muted">
-            Reading the recent reviews of up to 10 businesses. This can take a
-            minute.
-          </span>
+          <span className="text-muted">Finding businesses on Google Maps…</span>
         ) : state.error ? (
           <span className="text-warn">{state.error}</span>
         ) : null}

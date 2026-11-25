@@ -11,13 +11,14 @@ import {
   marketStats,
   parsePeriod,
   periodLabel,
+  pendingBusinesses,
   rankForPeriod,
   type LeadStats,
   type Period,
   type RankedLead,
 } from "@/lib/stats";
 import type { BusinessType } from "@/lib/themes";
-import type { SkipReason } from "@/lib/types";
+import type { Business, SkipReason } from "@/lib/types";
 import { HoverCard } from "./hover-card";
 import { InfoTip } from "./info-tip";
 import { PageBar } from "./nav";
@@ -128,6 +129,9 @@ export function ResultsView({
   const label = periodLabel(period);
   const top = market.themes[0];
   const notShown = result.skipped.length + result.failed.length;
+  // Businesses whose reviews are still being read. They join the ranked list as they arrive.
+  const pending = pendingBusinesses(result);
+  const firstRead = pending.length > 0 && result.leads.length === 0;
   const skipCounts = new Map<SkipReason, number>();
   for (const s of result.skipped)
     skipCounts.set(s.reason, (skipCounts.get(s.reason) ?? 0) + 1);
@@ -140,37 +144,45 @@ export function ResultsView({
       <div className="mx-auto w-full max-w-[1200px] px-(--gutter) pt-3 pb-10">
         <header>
           <h1 className={text.title}>
-            {capitalize(result.business)} in {result.city}:{" "}
-            {percent(market.badShare)} of reviews were bad
+            {capitalize(result.business)} in {result.city}
+            {!firstRead && `: ${percent(market.badShare)} of reviews were bad`}
           </h1>
-          <p className={`${text.body} mt-2`}>
-            <b className={text.strong}>
-              {market.reviews.toLocaleString("en-US")}
-            </b>{" "}
-            reviews in the last {label}.
-            {top && (
-              <>
-                {" "}
-                The top complaint is{" "}
-                <b className={text.strong}>{top.short.toLowerCase()}</b>.
-              </>
-            )}
-            {market.bad > 0 && (
-              <>
-                {" "}
-                Owners replied to{" "}
-                <b className={text.strong}>
-                  {percent(market.ownerReplyShare)}
-                </b>{" "}
-                of bad reviews.
-              </>
-            )}
-          </p>
+          {firstRead ? (
+            <p className={`${text.body} mt-2`}>
+              Found {result.kept.length} businesses. Reading their reviews now.
+            </p>
+          ) : (
+            <p className={`${text.body} mt-2`}>
+              <b className={text.strong}>
+                {market.reviews.toLocaleString("en-US")}
+              </b>{" "}
+              reviews in the last {label}.
+              {top && (
+                <>
+                  {" "}
+                  The top complaint is{" "}
+                  <b className={text.strong}>{top.short.toLowerCase()}</b>.
+                </>
+              )}
+              {market.bad > 0 && (
+                <>
+                  {" "}
+                  Owners replied to{" "}
+                  <b className={text.strong}>
+                    {percent(market.ownerReplyShare)}
+                  </b>{" "}
+                  of bad reviews.
+                </>
+              )}
+            </p>
+          )}
           <p
             className={`${text.meta} mt-2 flex flex-wrap items-center gap-x-1.5`}
           >
-            <span>
-              {result.leads.length} businesses shown
+            <span aria-live="polite">
+              {pending.length > 0
+                ? `Reading reviews: ${result.kept.length - pending.length} of ${result.kept.length} businesses`
+                : `${result.leads.length} businesses shown`}
               {notShown > 0 && `, ${notShown} not shown`}
             </span>
             {notShown > 0 && (
@@ -273,7 +285,7 @@ export function ResultsView({
             </div>
           )}
 
-          {ranked.length === 0 ? (
+          {ranked.length === 0 && pending.length === 0 ? (
             <p className={`${text.body} px-4 py-10`}>
               No businesses to show for this search. Try a nearby city or a
               different kind of business.
@@ -330,12 +342,53 @@ export function ResultsView({
                     reviewsPulled={reviewsPulled}
                   />
                 ))}
+                {pending.map((k) => (
+                  <PendingRow key={k.index} business={k.business} />
+                ))}
               </ol>
             </>
           )}
         </section>
       </div>
     </>
+  );
+}
+
+/** A business whose reviews are still being read: its name, and a placeholder where its numbers will be. */
+function PendingRow({ business: b }: { business: Business }) {
+  const meta = (
+    <span className={`${text.meta} figures block truncate`}>
+      {b.rating !== null && `${b.rating.toFixed(1)}★ · `}
+      {b.reviewCount.toLocaleString("en-US")} Google reviews
+    </span>
+  );
+  return (
+    <li className="border-b border-rule px-4 last:border-b-0" aria-busy="true">
+      <div
+        className={`hidden min-h-14 items-center gap-4 py-2 @xl:grid ${GRID}`}
+      >
+        <span className="figures text-small text-muted">–</span>
+        <span className="min-w-0">
+          <span className="text-body block truncate font-semibold text-copy">
+            {b.name}
+          </span>
+          {meta}
+        </span>
+        <span className="hidden @3xl:block">
+          <span className="ui-skeleton block h-3 w-16" />
+        </span>
+        <span className={`${text.meta} truncate`}>Reading reviews…</span>
+        <span className="ui-skeleton block h-3 w-28" />
+        <span className="hidden @4xl:block" />
+        <span />
+      </div>
+      <div className="py-3 @xl:hidden">
+        <span className="text-body block truncate font-semibold text-copy">
+          {b.name}
+        </span>
+        <span className={`${text.meta} mt-1 block`}>Reading reviews…</span>
+      </div>
+    </li>
   );
 }
 

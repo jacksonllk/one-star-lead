@@ -11,6 +11,9 @@ import type { WebScrapeParams } from "context.dev/resources";
 import { toBusinesses, toReviews, type ParsedOutput } from "./adapter";
 import type { Business, Review } from "./types";
 
+/** The longest one context.dev call may take. The slowest normal reviews pull measured 46 s (25 Nov). */
+export const CALL_LIMIT_MS = 90_000;
+
 /** Every request carries this tag, so usage traces to this app. */
 export const APP_TAG = "one-star-lead";
 
@@ -23,7 +26,9 @@ export type ScrapeApi = {
 export function createScrapeApi(apiKey: string): ScrapeApi {
   // One retry at most: the visitor is waiting on this request.
   const client = new ContextDev({ apiKey, maxRetries: 1 });
-  const api: ScrapeApi = { scrape: (body) => client.web.scrape(body) };
+  // A hard stop per call, retries included. On 25 Nov two calls hung for 7.2 minutes although the SDK's own
+  // timeout is 1 minute. The page then shows the business as not read, and the next one starts.
+  const api: ScrapeApi = { scrape: (body) => client.web.scrape(body, { signal: AbortSignal.timeout(CALL_LIMIT_MS) }) };
   return savingResponsesOn() ? withSavedResponses(api, SAVED_RESPONSES_DIR) : api;
 }
 

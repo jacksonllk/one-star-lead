@@ -63,7 +63,7 @@ function searchResults(query: string) {
   return PREFIXES.map((prefix, i) => {
     const id = `ChIJsample${i}${Math.floor(random() * 1e6)}`;
     const domain = `${prefix.toLowerCase().replace(/[^a-z]+/g, "")}-${word.toLowerCase().replace(/[^a-z]+/g, "")}.example`;
-    // One tiny business, one chain-sized one (both skipped), and one busy one whose 100 newest reviews cover only weeks.
+    // One tiny business, one chain-sized one (both skipped), and one busy one whose newest reviews do not reach back 2 years.
     const reviews = i === 5 ? 12 : i === 9 ? 9200 : i === 11 ? 2400 : 40 + Math.floor(random() * 700);
     return {
       place_id: id,

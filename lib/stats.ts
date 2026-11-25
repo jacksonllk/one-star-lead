@@ -3,9 +3,9 @@
  * Computed from the saved reviews, in the browser or on the server, so changing the period never calls the API.
  * Bad = 1 or 2 stars, neutral = 3, good = 4 or 5.
  */
-import { isBad, isRecent } from "./filter";
+import { isRecent } from "./filter";
 import { countThemes, type ThemeCounts } from "./pitch";
-import type { LeadResult } from "./search";
+import type { KeptBusiness, LeadResult, SearchResult } from "./search";
 import type { BusinessType } from "./themes";
 import type { Review } from "./types";
 
@@ -59,19 +59,20 @@ function periodStart(now: Date, months: number): Date {
 }
 
 export function leadStats(lead: LeadResult, type: BusinessType, now: Date, months: number): LeadStats {
-  const inPeriod = lead.reviews.filter((r) => isRecent(r.isoDate, now, months));
-  const bad = inPeriod.filter(isBad);
-  const neutral = inPeriod.filter((r) => r.rating === 3).length;
-  const good = inPeriod.filter((r) => r.rating !== null && r.rating >= 4).length;
-  const ratings = inPeriod.map((r) => r.rating!).filter((n) => n !== null);
-  const rating = ratings.length ? ratings.reduce((a, b) => a + b, 0) / ratings.length : null;
+  const bad = lead.badReviews.filter((r) => isRecent(r.isoDate, now, months));
+  const others = lead.otherRatings.filter(([day]) => isRecent(day, now, months));
+  const neutral = others.filter(([, stars]) => stars === 3).length;
+  const good = others.length - neutral;
+  const total = bad.length + others.length;
+  const stars = bad.reduce((n, r) => n + r.rating!, 0) + others.reduce((n, [, s]) => n + s, 0);
+  const rating = total ? stars / total : null;
   const badWithText = bad.filter((r) => r.text.trim() !== "");
   return {
-    total: inPeriod.length,
+    total,
     good,
     neutral,
     bad: bad.length,
-    badShare: inPeriod.length ? bad.length / inPeriod.length : 0,
+    badShare: total ? bad.length / total : 0,
     rating,
     delta: rating !== null && lead.business.rating !== null ? rating - lead.business.rating : null,
     ownerReplied: bad.filter((r) => r.ownerReplied).length,
@@ -82,6 +83,12 @@ export function leadStats(lead: LeadResult, type: BusinessType, now: Date, month
     themes: countThemes(badWithText, lead.labels, type),
     enough: bad.length >= ENOUGH_BAD,
   };
+}
+
+/** The businesses whose reviews are neither read nor failed yet, in Google's order. */
+export function pendingBusinesses(result: SearchResult): KeptBusiness[] {
+  const done = new Set([...result.leads.map((l) => l.index), ...result.failed]);
+  return result.kept.filter((k) => !done.has(k.index));
 }
 
 export type RankedLead = { lead: LeadResult; stats: LeadStats };

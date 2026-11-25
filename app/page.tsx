@@ -57,7 +57,7 @@ const PREVIEW = [
 const STEPS = [
   {
     title: "Search a trade and a city",
-    body: "The app reads the newest reviews of up to 10 local businesses.",
+    body: "The app reads the newest reviews of up to 20 local businesses.",
   },
   {
     title: "See what goes wrong",

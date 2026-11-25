@@ -34,6 +34,12 @@ export type Review = {
   ownerReplied: boolean;
 };
 
+/**
+ * A review that is not bad (3 to 5 stars), kept only for the period numbers: its day (YYYY-MM-DD) and its stars.
+ * A busy business keeps hundreds of these, so they stay this small.
+ */
+export type RatingOnly = [day: string, stars: number];
+
 export type SkipReason = "closed" | "other_country" | "same_website" | "too_few_reviews" | "too_many_reviews";
 
 export type Skipped = { name: string; reason: SkipReason };
