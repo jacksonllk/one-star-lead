@@ -22,7 +22,7 @@ const walk = (dir) => {
 walk(root);
 
 // Files that define the UI base's own patterns may use what they define.
-const OWNERS = { "copy-button.tsx": true, "select.tsx": true };
+const OWNERS = { "copy-button.tsx": true, "select.tsx": true, "local-time.tsx": true, "trend-badge.tsx": true };
 
 // Rules on class names and styles: one line at a time.
 const LINE_RULES = [
@@ -45,6 +45,16 @@ const LINE_RULES = [
     id: "window-breakpoint",
     test: (line, text) => /(^|[\s"'`])(sm|lg|xl|2xl):[a-z-]/.test(line) && !text.includes("ui-check: no-sidebar"),
     message: "Window breakpoint beside a sidebar. Use container queries (@container, @xl:). md: is only for the sidebar and phone bar switch.",
+  },
+  {
+    id: "date-format",
+    test: (line) => /toLocale(Date|Time)?String\([^)]*\b(month|weekday|day)\b/.test(line),
+    message: "A date written by hand. Use the app's date helper: one US format with the year, \"Nov 1, 2026\" (ui-base.md, Dates).",
+  },
+  {
+    id: "arrow-glyph",
+    test: (line) => /[▲▼↑↓]/.test(line),
+    message: "Up and down arrows only for a change over time: use TrendBadge. Above or below an average is said with colour and words (ui-base.md, Arrows).",
   },
 ];
 
@@ -105,6 +115,12 @@ const TAG_RULES = [
     message: "Icon beside a button label. Buttons are text only, except Copy (copy-button.tsx).",
   },
 ];
+
+TAG_RULES.push({
+  id: "progress-width",
+  test: (t) => /role=["{]?["']?progressbar/.test(t.attrs) && /\bmax-w-/.test(t.attrs),
+  message: "A progress bar spans the full width of its row or card (ui-base.md, Progress).",
+});
 
 const problems = [];
 for (const file of files) {
