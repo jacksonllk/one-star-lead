@@ -9,6 +9,8 @@ import { loadSearches } from "./ui/shell";
 import { RatingTrend } from "./ui/results-view";
 import { MixBar } from "./ui/review-mix";
 import { SearchForm } from "./ui/search-form";
+import { AccountStatus } from "./ui/account";
+import { signInOn } from "@/lib/context-sign-in";
 import { button, chip, text } from "./ui/styles";
 
 /** Ready examples. Each opens its saved results page, which offers to run the search when nothing is saved yet. */
@@ -81,18 +83,36 @@ const STEPS = [
  * search bar, the ready examples, and for a visitor who has searched before, "Your searches" in the top bar, which
  * opens their latest search with the sidebar.
  */
-export default function Home() {
+/**
+ * The search form, filled from `?business=&city=` when a visitor comes back from signing in to search. Filling it runs
+ * nothing: the search still waits for a click.
+ */
+async function HomeSearch({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const params = await searchParams;
+  const one = (v: string | string[] | undefined) => (typeof v === "string" ? v.slice(0, 80) : undefined);
+  return <SearchForm business={one(params.business)} city={one(params.city)} />;
+}
+
+export default function Home({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="border-b border-rule">
         <div className="mx-auto flex h-16 w-full max-w-[1040px] items-center justify-between gap-3 px-(--gutter) md:border-x md:border-rule">
           <Brand large />
-          <Suspense fallback={null}>
-            <YourSearches />
-          </Suspense>
+          <div className="flex items-center gap-3">
+            <Suspense fallback={null}>
+              <YourSearches />
+            </Suspense>
+            {/* Sign-in mode: Sign in with context.dev, or the visitor's credits and Sign out. */}
+            {signInOn() && <AccountStatus place="bar" />}
+          </div>
         </div>
       </header>
-      <Landing />
+      <Landing searchParams={searchParams} />
       <Footer />
     </div>
   );
@@ -115,7 +135,11 @@ async function YourSearches() {
   );
 }
 
-function Landing() {
+function Landing({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   return (
     <main className="@container mx-auto flex w-full max-w-[1040px] flex-1 flex-col md:border-x md:border-rule">
       <section className="flex flex-col items-center px-(--gutter) pt-14 pb-14 text-center sm:pt-20">
@@ -130,7 +154,9 @@ function Landing() {
         </p>
 
         <div className="mt-9 w-full max-w-[680px] text-left">
-          <SearchForm />
+          <Suspense fallback={<SearchForm />}>
+            <HomeSearch searchParams={searchParams} />
+          </Suspense>
         </div>
         <ChipRow label="Try" items={EXAMPLES} />
         {sampleDataOn() && (

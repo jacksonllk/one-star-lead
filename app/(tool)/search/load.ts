@@ -1,4 +1,7 @@
+import { redirect } from "next/navigation";
 import { connection } from "next/server";
+import { signInOn } from "@/lib/context-sign-in";
+import { resultsPath } from "@/lib/links";
 import { currentOwner } from "@/lib/owner";
 import { entryTitle } from "@/lib/recent";
 import { sameSearch } from "@/lib/search-words";
@@ -20,6 +23,9 @@ export async function loadSearch(
   const { business, city } = await params;
   const b = decodeURIComponent(business);
   const c = decodeURIComponent(city);
+  // Sign-in mode: a visitor's searches open only after they sign in, then they come back to this page.
+  if (signInOn() && !(await currentOwner()))
+    redirect(`/api/auth/start?returnTo=${encodeURIComponent(resultsPath(b, c))}`);
   const store = getStore().store;
   const owner = await currentOwner();
   if (!store || !owner)

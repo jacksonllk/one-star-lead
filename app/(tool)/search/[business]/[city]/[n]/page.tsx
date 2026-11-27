@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { loadSettings } from "@/lib/settings";
 import { businessTypeById } from "@/lib/themes";
 import { sampleDataOn } from "@/lib/sample-data";
+import { readsLimited } from "@/lib/context-sign-in";
 import { SearchView } from "@/app/ui/search-view";
 import { loadSearch } from "../../../load";
 
@@ -54,6 +55,7 @@ async function BusinessContent({
       nowIso={new Date().toISOString()}
       defaultPeriod={settings.recentMonths}
       reviewsPulled={settings.reviewsPulled}
+      limited={readsLimited()}
       sample={sampleDataOn()}
       minReviews={settings.minReviews}
       maxReviews={settings.maxReviews}

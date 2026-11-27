@@ -3,7 +3,7 @@
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { resultsPath } from "@/lib/links";
-import { currentOwner, ownerForWrite } from "@/lib/owner";
+import { currentOwner, expiresAt, ownerForWrite } from "@/lib/owner";
 import {
   addEntry,
   deleteEntry,
@@ -13,6 +13,7 @@ import {
 } from "@/lib/recent";
 import { resolvePlace, type Place } from "@/lib/places";
 import type { ReviewRange } from "@/lib/range";
+import { signInOn } from "@/lib/context-sign-in";
 import { findBusinesses } from "@/lib/search";
 import {
   askToRead,
@@ -29,11 +30,22 @@ import { getStore } from "@/lib/store";
 
 export type SearchState = {
   error: string | null;
+  /**
+   * Sign-in mode: the address that starts the context.dev sign-in, set when the visitor is not signed in or their
+   * sign-in ended. The page goes there at once, and the sign-in returns to `returnTo`.
+   */
+  signIn?: string;
   /** When the city names several places: the biggest few, for the form to offer as one-click choices. */
   choices?: Place[];
 };
 
 const MAX_INPUT = 80;
+
+const signInHref = (returnTo: string) => `/api/auth/start?returnTo=${encodeURIComponent(returnTo)}`;
+
+/** The home page with the search filled in, so a visitor who signs in to search finds their words waiting. */
+const homeWith = (business: string, city: string) =>
+  `/?${new URLSearchParams({ business, city }).toString()}`;
 
 /**
  * The search form's first step: finds the businesses, saves the search, then opens its results page. The page then
@@ -66,6 +78,9 @@ export async function search(
       error:
         "This copy has no database yet. Follow the setup steps in the README.",
     };
+  // Sign-in mode: nothing is searched or saved until the visitor signs in with context.dev.
+  if (signInOn() && !(await currentOwner()))
+    return { error: null, signIn: signInHref(homeWith(business, typedCity)) };
   const owner = await ownerForWrite();
 
   // The same search, in any wording, opens as saved: no new API call. Its unread businesses carry on reading.
@@ -73,8 +88,11 @@ export async function search(
   // Set when a new wording found mostly the businesses of a saved search, which then opens instead.
   let sameAs: string | null = null;
   if (!words) {
-    const { api, error } = chooseScrapeApi();
-    if (!api) return { error };
+    const { api, error, signIn } = await chooseScrapeApi();
+    if (!api)
+      return signIn
+        ? { error: null, signIn: signInHref(homeWith(business, typedCity)) }
+        : { error };
     try {
       const found = await findBusinesses({
         api,
@@ -111,6 +129,8 @@ export async function search(
       business: words.business,
       city: words.city,
       createdAt: new Date().toISOString(),
+      // From when the search ran, not now: a saved search opened again keeps its first run's expiry.
+      expiresAt: expiresAt(words.createdAt),
     }),
   );
   // Reload the sidebar too: it sits in the layout, which a redirect alone does not reload.
@@ -130,8 +150,11 @@ export async function refreshSearch(
   const store = getStore().store;
   const owner = await currentOwner();
   if (!store || !owner) return { error: "Refresh failed. Try again." };
-  const { api, error } = chooseScrapeApi();
-  if (!api) return { error };
+  const { api, error, signIn } = await chooseScrapeApi();
+  if (!api)
+    return signIn
+      ? { error: null, signIn: signInHref(resultsPath(business, city)) }
+      : { error };
   try {
     const search = await findBusinesses({
       api,
@@ -147,6 +170,7 @@ export async function refreshSearch(
         business: search.business,
         city: search.city,
         createdAt: search.createdAt,
+        expiresAt: expiresAt(search.createdAt),
       }),
     );
     refresh();

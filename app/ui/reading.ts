@@ -141,6 +141,12 @@ export function forgetSearch(s: { business: string; city: string }) {
   emit();
 }
 
+/** Fired on window when the last business being read in this tab finishes. The account line then reads the balance. */
+export const READS_DONE = "osl:reads-done";
+
+/** True while this tab is reading businesses. A balance read then waits: it times out behind the review calls. */
+export const readingNow = () => running > 0 || jobs.length > 0;
+
 function pump() {
   while (running < AT_ONCE && jobs.length) {
     // The search on screen goes first, like a chat app answering the chat you are in.
@@ -157,6 +163,7 @@ function pump() {
         reading: s.reading.filter((i) => i !== job.kept.index),
       }));
       pump();
+      if (!readingNow()) window.dispatchEvent(new Event(READS_DONE));
     });
   }
 }

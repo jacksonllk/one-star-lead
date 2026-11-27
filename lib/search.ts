@@ -11,7 +11,7 @@
 import { randomUUID } from "node:crypto";
 import { APIError } from "context.dev";
 import type { Classifier } from "./classifier";
-import { pullNewestReviews, searchBusinesses, type ScrapeApi } from "./context";
+import { pullReviews, searchBusinesses, type ScrapeApi } from "./context";
 import { filterBusinesses, isBad, prepareReviews } from "./filter";
 import { readPraise, type PraiseQuote } from "./praise";
 import { nextToRead, wantedIndexes } from "./range";
@@ -199,21 +199,33 @@ async function withRateLimit<T>(call: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Wraps the API so every response's reported credit use is added up. The total goes to the server log only. */
+/**
+ * Wraps the API so every response's reported credit use is added up, for the server log only. MCP answers (the
+ * sign-in path) report no credits, so those calls are counted as calls, never as 0 credits.
+ */
 function countingCredits(api: ScrapeApi): {
   api: ScrapeApi;
-  total: () => number;
+  describe: () => string;
 } {
   let credits = 0;
+  let calls = 0;
+  let unreported = 0;
   return {
     api: {
+      capped: api.capped,
       scrape: async (body) => {
         const response = await api.scrape(body);
-        credits += response.key_metadata?.credits_consumed ?? 0;
+        calls += 1;
+        const used = response.key_metadata?.credits_consumed;
+        if (typeof used === "number") credits += used;
+        else unreported += 1;
         return response;
       },
     },
-    total: () => credits,
+    describe: () =>
+      unreported === 0
+        ? `${credits} credits (as reported by context.dev)`
+        : `${calls} calls (credit use not reported for ${unreported}, see the context.dev request log)`,
   };
 }
 
@@ -235,7 +247,7 @@ export async function findBusinesses(options: {
   );
   const { kept: passed, skipped } = filterBusinesses(found);
   console.info(
-    `[one-star-lead] search "${business} in ${city}": ${counter.total()} credits for the business list, as reported by context.dev`,
+    `[one-star-lead] search "${business} in ${city}": ${counter.describe()} for the business list`,
   );
 
   // Positions count only kept businesses, so the business pages are numbered 1, 2, 3 with no gaps.
@@ -298,8 +310,8 @@ export async function pullLead(options: {
   const type = businessTypeById(search.typeId);
   const counter = countingCredits(options.api);
 
-  const raw = await withRateLimit(() =>
-    pullNewestReviews(counter.api, kept.business, settings.reviewsPulled),
+  const { reviews: raw, coveredSince } = await withRateLimit(() =>
+    pullReviews(counter.api, kept.business, settings.reviewsPulled),
   );
   // Praise is read from the full text before prepareReviews drops the text of good reviews.
   const prepared = prepareReviews(raw, now, settings);
@@ -313,15 +325,8 @@ export async function pullLead(options: {
     badReviews.filter((r) => r.text.trim() !== ""),
     type,
   );
-  // When the pull came back full, older reviews exist that were not read: the counts reach back only this far.
-  const hitLimit = raw.length >= settings.reviewsPulled;
-  const oldest =
-    raw
-      .map((r) => r.isoDate)
-      .filter((d): d is string => d !== null)
-      .sort()[0] ?? null;
   console.info(
-    `[one-star-lead] search "${search.business} in ${search.city}", business ${kept.index}: ${counter.total()} credits for ${raw.length} reviews, as reported by context.dev`,
+    `[one-star-lead] search "${search.business} in ${search.city}", business ${kept.index}: ${counter.describe()} for ${raw.length} reviews`,
   );
   return {
     index: kept.index,
@@ -329,7 +334,8 @@ export async function pullLead(options: {
     badReviews,
     otherRatings,
     praiseQuotes,
-    coverageStart: hitLimit ? oldest : null,
+    // When older reviews exist that were not read, the counts reach back only this far.
+    coverageStart: coveredSince,
     labels,
     evidence,
   };

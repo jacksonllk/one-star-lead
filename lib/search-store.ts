@@ -2,15 +2,29 @@
  * Saving and loading searches, shared by the server actions (app/actions.ts) and the route that reads one business
  * (app/api/pull/route.ts). Everything is filed under its owner (lib/owner.ts). The search, each business and the
  * sidebar list are saved under their own keys, so two businesses that finish at once never overwrite each other.
- * How long things are kept: until deleted on a self-hosted copy, a day on a public demo (keepFor).
+ * How long things are kept: until deleted on a self-hosted copy, 30 days after the search ran with sign-in, a day on a
+ * public demo (keepFor in lib/owner.ts).
  */
 import { usesKeywords } from "./classifier";
+import { cookies } from "next/headers";
 import { createScrapeApi, type ScrapeApi } from "./context";
+import { createMcpScrapeApi } from "./context-mcp";
+import {
+  cookieOptions,
+  freshSession,
+  seal,
+  secret,
+  SESSION_COOKIE,
+  SESSION_SECONDS,
+  signInOn,
+  unseal,
+  type Session,
+} from "./context-sign-in";
 import { labelByKeywords } from "./keywords";
 import { businessTypeById } from "./themes";
 import { keepFor, SHARE_READS_SECONDS } from "./owner";
 import { nextToRead, wantedIndexes, type ReviewRange } from "./range";
-import { dueForRemoval, parseEntries, type SearchEntry } from "./recent";
+import { dueForRemoval, expired, parseEntries, type SearchEntry } from "./recent";
 import { createSampleApi, sampleDataOn } from "./sample-data";
 import {
   businessKeys,
@@ -30,11 +44,33 @@ import {
 import { handledIndexes } from "./stats";
 import type { Store } from "./store/types";
 
-/** The API this copy calls: made-up sample data, or the server's own key. Null with the message to show when neither is set. */
-export function chooseScrapeApi():
-  { api: ScrapeApi; error: null } | { api: null; error: string } {
+/**
+ * The API this request calls: made-up sample data, the signed-in visitor's context.dev account (CONTEXT_SIGN_IN=true),
+ * or the server's own key. Null with the message to show when none applies; `signIn` asks the page to offer sign-in.
+ * In sign-in mode the server's key is never used for a visitor's search. Refreshing an expired token rewrites the
+ * cookie, so call it only where cookies can be written: a server action or a route.
+ */
+export async function chooseScrapeApi(): Promise<
+  | { api: ScrapeApi; error: null; signIn?: undefined }
+  | { api: null; error: string; signIn?: boolean }
+> {
   if (sampleDataOn())
     return { api: createSampleApi({ realisticWait: true }), error: null };
+  if (signInOn()) {
+    const jar = await cookies();
+    const key = secret();
+    const session = unseal<Session>(jar.get(SESSION_COOKIE)?.value, key);
+    if (!session)
+      return { api: null, error: "Sign in with context.dev to search.", signIn: true };
+    const fresh = await freshSession(session);
+    if (!fresh) {
+      jar.delete(SESSION_COOKIE);
+      return { api: null, error: "Your context.dev sign-in ended. Sign in again to search.", signIn: true };
+    }
+    if (fresh.changed)
+      jar.set(SESSION_COOKIE, seal(fresh.session, key), cookieOptions(process.env.NODE_ENV === "production", SESSION_SECONDS));
+    return { api: createMcpScrapeApi(fresh.session.access), error: null };
+  }
   if (process.env.CONTEXT_DEV_API_KEY)
     return {
       api: createScrapeApi(process.env.CONTEXT_DEV_API_KEY),
@@ -65,7 +101,7 @@ export function saveSearch(
   return store.set(
     searchKey(owner, search.business, search.city),
     search,
-    keepFor(),
+    keepFor(search.createdAt),
   );
 }
 
@@ -132,7 +168,7 @@ export function saveAlias(
   return store.set(
     aliasKey(owner, wording.business, wording.city),
     { business: target.business, city: target.city },
-    keepFor(),
+    keepFor(target.createdAt),
   );
 }
 
@@ -266,7 +302,8 @@ export async function askToRead(
 
 /**
  * Saves one business's read with its search, kept as long as the search. A successful read is also saved as the
- * owner's copy for 7 days (a day on a demo), so their other searches that find the business reuse it.
+ * owner's copy for 7 days (less when the search expires sooner), so their other searches that find the business
+ * reuse it.
  */
 export async function saveLead(
   store: Store,
@@ -275,11 +312,11 @@ export async function saveLead(
   kept: KeptBusiness,
   saved: SavedLead,
 ): Promise<void> {
-  await store.set(leadKey(search.id, kept.index), saved, keepFor());
+  await store.set(leadKey(search.id, kept.index), saved, keepFor(search.createdAt));
   if ("lead" in saved) {
     const ttlSeconds = Math.min(
       SHARE_READS_SECONDS,
-      keepFor().ttlSeconds ?? SHARE_READS_SECONDS,
+      keepFor(search.createdAt).ttlSeconds ?? SHARE_READS_SECONDS,
     );
     await store.set(
       businessKeys(owner, search.typeId, kept.business.placeId)[0],
@@ -310,7 +347,8 @@ export async function saveEntries(
   now = new Date(),
 ): Promise<void> {
   const { keep, remove } = dueForRemoval(list, now);
-  await store.set(listKey(owner), keep, keepFor());
+  // Entries whose search has expired leave the list too. The store already deleted their data.
+  await store.set(listKey(owner), keep.filter((e) => !expired(e, now)), keepFor());
   for (const entry of remove) await removeSearch(store, owner, entry);
 }
 

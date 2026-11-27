@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useRef, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { search, type SearchState } from "../actions";
 import { PlaceInput } from "./place-input";
@@ -10,7 +10,8 @@ import { button, chip } from "./styles";
  * One search bar: the Business and City fields side by side and the button inside the bar, like a booking site's search.
  * On a phone the fields stack and the button spans the width. The search runs only on submit (Enter or the button),
  * never while typing, because each search calls a paid API. The City box suggests places as you type. Both boxes keep
- * what was typed when the search fails or asks which place was meant.
+ * what was typed when the search fails or asks which place was meant. In sign-in mode, a visitor who is not signed in
+ * goes straight to context.dev to sign in or sign up, and comes back to this form with their words filled in.
  */
 export function SearchForm({
   business = "",
@@ -28,6 +29,11 @@ export function SearchForm({
     search,
     { error: null },
   );
+  // A full page load, because the sign-in leaves this site for context.dev. The button keeps its spinner until then.
+  const leaving = Boolean(state.signIn);
+  useEffect(() => {
+    if (state.signIn) window.location.assign(state.signIn);
+  }, [state.signIn]);
   const [businessText, setBusinessText] = useState(business);
   const [cityText, setCityText] = useState(city);
   const form = useRef<HTMLFormElement>(null);
@@ -66,10 +72,10 @@ export function SearchForm({
         <div className="p-1.5 pt-0 @lg:pt-1.5">
           <button
             type="submit"
-            disabled={pending}
+            disabled={pending || leaving}
             className={`${button.primaryLarge} w-full min-w-[124px] disabled:opacity-80 @lg:w-auto`}
           >
-            {pending ? (
+            {pending || leaving ? (
               <span className="ui-spinner" aria-label="Searching" />
             ) : (
               <span className="btn-label">{label}</span>

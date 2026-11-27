@@ -7,7 +7,14 @@ import { getStore } from "@/lib/store";
 import { parseSidebar, SIDEBAR_COOKIE } from "@/lib/sidebar-prefs";
 import { FindLeadsDialog } from "./find-leads";
 import { Footer } from "./footer";
-import { PhoneBar, Sidebar } from "./nav";
+import {
+  secret,
+  SESSION_COOKIE,
+  signInOn,
+  unseal,
+  type Session,
+} from "@/lib/context-sign-in";
+import { PhoneBar, Sidebar, type Account } from "./nav";
 
 /** The owner's searches for the sidebar: every one on a self-hosted copy, this visitor's own on a public demo. */
 export async function loadSearches() {
@@ -41,11 +48,26 @@ export function ToolShell({ children }: { children: ReactNode }) {
   );
 }
 
+/** Sign-in mode only: whether the encrypted sign-in cookie opens. Null on a self-hosted copy. */
+async function loadAccount(): Promise<Account> {
+  if (!signInOn()) return null;
+  const sealed = (await cookies()).get(SESSION_COOKIE)?.value;
+  return { signedIn: unseal<Session>(sealed, secret()) !== null };
+}
+
 async function LoadedSidebar() {
   const initial = parseSidebar((await cookies()).get(SIDEBAR_COOKIE)?.value);
-  return <Sidebar searches={await loadSearches()} initial={initial} />;
+  return (
+    <Sidebar
+      searches={await loadSearches()}
+      initial={initial}
+      account={await loadAccount()}
+    />
+  );
 }
 
 async function LoadedPhoneBar() {
-  return <PhoneBar searches={await loadSearches()} />;
+  return (
+    <PhoneBar searches={await loadSearches()} account={await loadAccount()} />
+  );
 }

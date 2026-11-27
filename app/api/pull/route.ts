@@ -5,6 +5,8 @@
  * A business already read is returned from the store, so a reload or a second tab never pays for it twice.
  */
 import { chooseClassifier } from "@/lib/classifier";
+import { SignInExpired } from "@/lib/context-mcp";
+import { sameOrigin, signInOn } from "@/lib/context-sign-in";
 import { RetryLater } from "@/lib/queue";
 import { wantedIndexes } from "@/lib/range";
 import {
@@ -47,6 +49,9 @@ const READING_TTL_SECONDS = 120;
 const WAIT_SECONDS = 4;
 
 export async function POST(request: Request) {
+  // In sign-in mode a read spends the visitor's credits, so only this site's own pages may ask for one.
+  if (signInOn() && !sameOrigin(request))
+    return Response.json({ error: "Not allowed." }, { status: 403 });
   const body = (await request.json().catch(() => null)) as {
     business?: unknown;
     city?: unknown;
@@ -128,7 +133,7 @@ async function readBusiness(
   search: SavedSearch,
   kept: KeptBusiness,
 ): Promise<PullAnswer> {
-  const { api, error } = chooseScrapeApi();
+  const { api, error } = await chooseScrapeApi();
   if (!api) {
     console.error(`[one-star-lead] reading a business failed: ${error}`);
     return { failed: true };
@@ -145,6 +150,8 @@ async function readBusiness(
     return { lead };
   } catch (error) {
     if (error instanceof RetryLater) return { retryAfter: error.seconds };
+    // An ended sign-in is not this business's fault: report it unread, and save nothing, so it reads after signing in again.
+    if (error instanceof SignInExpired) return { failed: true };
     // The cause goes to the server log for the developer. The page shows only that this business could not be read.
     console.error(
       `[one-star-lead] reading business ${kept.index} of "${search.business} in ${search.city}" failed`,

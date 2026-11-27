@@ -8,15 +8,18 @@ export function PeriodSelect({
   value,
   onChange,
   small = false,
+  periods = PERIODS,
 }: {
   value: Period;
   onChange: (p: Period) => void;
   small?: boolean;
+  /** The periods this copy offers (periodsFor). */
+  periods?: readonly Period[];
 }) {
   return (
     <Select
       value={value}
-      options={PERIODS.map((p) => ({
+      options={periods.map((p) => ({
         value: p,
         label: `Last ${periodLabel(p)}`,
       }))}

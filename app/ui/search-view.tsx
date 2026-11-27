@@ -18,6 +18,8 @@ export type SearchViewProps = {
   nowIso: string;
   defaultPeriod: number;
   reviewsPulled: number;
+  /** Reads are cut short (the sign-in demo, readsLimited): fewer periods, and the pages say what a self-hosted copy reads. */
+  limited: boolean;
   sample: boolean;
   minReviews: number;
   maxReviews: number;
@@ -49,6 +51,7 @@ export function SearchView(props: SearchViewProps) {
         nowIso={props.nowIso}
         defaultPeriod={props.defaultPeriod}
         reviewsPulled={props.reviewsPulled}
+        limited={props.limited}
         senderName={props.senderName}
         title={props.title}
         minReviews={props.minReviews}
@@ -92,6 +95,7 @@ export function SearchView(props: SearchViewProps) {
       nowIso={props.nowIso}
       defaultPeriod={props.defaultPeriod}
       reviewsPulled={props.reviewsPulled}
+        limited={props.limited}
       sample={props.sample}
       minReviews={props.minReviews}
       maxReviews={props.maxReviews}

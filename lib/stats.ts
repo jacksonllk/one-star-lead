@@ -16,6 +16,14 @@ import type { Review } from "./types";
 export const PERIODS = [3, 6, 12, 24] as const;
 export type Period = (typeof PERIODS)[number];
 
+/**
+ * The periods a copy offers. With limited reads (the sign-in demo, lib/context-sign-in.ts readsLimited), only 3 and 6
+ * months: on 27 Nov the demo read 18 of 20 businesses in full for 3 months, 12 for 6, but only 8 for 12 and 7 for 24.
+ */
+export function periodsFor(limited: boolean): readonly Period[] {
+  return limited ? [3, 6] : PERIODS;
+}
+
 /** Fewer recent bad reviews than this, and a business has "Not enough bad reviews" and ranks last. */
 export const ENOUGH_BAD = 3;
 
@@ -23,22 +31,36 @@ export function periodLabel(months: number): string {
   return months === 24 ? "2 years" : `${months} months`;
 }
 
-/** A period from a page address, or the fallback when it is missing or not one of the four. */
-export function parsePeriod(value: string | null | undefined, fallback: number): Period {
+/** A period from a page address, or the fallback when it is missing or not one this copy offers. */
+export function parsePeriod(
+  value: string | null | undefined,
+  fallback: number,
+  allowed: readonly Period[] = PERIODS,
+): Period {
   const n = Number(value);
-  if ((PERIODS as readonly number[]).includes(n)) return n as Period;
-  return (PERIODS as readonly number[]).includes(fallback) ? (fallback as Period) : 6;
+  const offered = (v: number) => (allowed as readonly number[]).includes(v);
+  if (offered(n)) return n as Period;
+  return offered(fallback) ? (fallback as Period) : allowed[allowed.length - 1];
 }
 
+/**
+ * The rates (total, good, neutral, rateBad, badShare, rating, praise) cover the reviews read in full: the whole period,
+ * or from `coverageStart` when the pull did not reach the period's start. `bad` and the themes count every bad review
+ * found in the period, because the sign-in path also reads the lowest-rated reviews from further back (lib/context.ts).
+ * Mixing the two would put old bad reviews over recent reviews only and overstate the bad share.
+ */
 export type LeadStats = {
-  /** Reviews in the period. */
+  /** Reviews in the rate window. */
   total: number;
   good: number;
   neutral: number;
+  /** Bad reviews found in the period, the evidence. */
   bad: number;
-  /** Bad reviews as a share of all reviews in the period, 0 to 1. */
+  /** Bad reviews in the rate window. Equals `bad` unless the period is partial. */
+  rateBad: number;
+  /** Bad reviews as a share of all reviews in the rate window, 0 to 1. */
   badShare: number;
-  /** Average stars of the reviews in the period, or null when there are none. */
+  /** Average stars of the reviews in the rate window, or null when there are none. */
   rating: number | null;
   /** The period's average minus the all-time rating. Negative means worse lately. */
   delta: number | null;
@@ -64,12 +86,15 @@ export type PraiseStats = {
   themes: { id: string; name: string; short: string; count: number; share: number; quote: string | null }[];
 };
 
-/** What the period's good reviews praise. Counts cover every good review read, quotes the few kept per praise. */
-export function praiseStats(lead: LeadResult, now: Date, months: number): PraiseStats {
+/**
+ * What the period's good reviews praise. Counts cover every good review read, quotes the few kept per praise. `from`
+ * starts the count later when the period is partial, like the other rates.
+ */
+export function praiseStats(lead: LeadResult, now: Date, months: number, from: number | null = null): PraiseStats {
   const counts = new Map<string, number>();
   let read = 0;
   for (const [day, , tags] of lead.otherRatings) {
-    if (tags === undefined || !isRecent(day, now, months)) continue;
+    if (tags === undefined || !isRecent(day, now, months) || (from !== null && !(Date.parse(day ?? "") >= from))) continue;
     read++;
     for (const id of tags.split(",")) if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
   }
@@ -89,13 +114,23 @@ function periodStart(now: Date, months: number): Date {
   return start;
 }
 
+/** Where a business's rate window starts: the oldest of its newest reviews when those do not reach the period's start. */
+function rateFrom(lead: LeadResult, now: Date, months: number): number | null {
+  const partial = lead.coverageStart !== null && new Date(lead.coverageStart) > periodStart(now, months);
+  return partial ? Date.parse(lead.coverageStart!) : null;
+}
+
 export function leadStats(lead: LeadResult, type: BusinessType, now: Date, months: number): LeadStats {
+  const from = rateFrom(lead, now, months);
+  const partial = from !== null;
+  const inRates = (day: string | null | undefined) => from === null || Date.parse(day ?? "") >= from;
   const bad = lead.badReviews.filter((r) => isRecent(r.isoDate, now, months));
-  const others = lead.otherRatings.filter(([day]) => isRecent(day, now, months));
+  const rateBad = bad.filter((r) => inRates(r.isoDate));
+  const others = lead.otherRatings.filter(([day]) => isRecent(day, now, months) && inRates(day));
   const neutral = others.filter(([, stars]) => stars === 3).length;
   const good = others.length - neutral;
-  const total = bad.length + others.length;
-  const stars = bad.reduce((n, r) => n + r.rating!, 0) + others.reduce((n, [, s]) => n + s, 0);
+  const total = rateBad.length + others.length;
+  const stars = rateBad.reduce((n, r) => n + r.rating!, 0) + others.reduce((n, [, s]) => n + s, 0);
   const rating = total ? stars / total : null;
   const badWithText = bad.filter((r) => r.text.trim() !== "");
   return {
@@ -103,17 +138,18 @@ export function leadStats(lead: LeadResult, type: BusinessType, now: Date, month
     good,
     neutral,
     bad: bad.length,
-    badShare: total ? bad.length / total : 0,
+    rateBad: rateBad.length,
+    badShare: total ? rateBad.length / total : 0,
     rating,
     delta: rating !== null && lead.business.rating !== null ? rating - lead.business.rating : null,
     ownerReplied: bad.filter((r) => r.ownerReplied).length,
     latestBad: bad[0]?.isoDate ?? null,
-    partial: lead.coverageStart !== null && new Date(lead.coverageStart) > periodStart(now, months),
+    partial,
     coverageStart: lead.coverageStart,
     badWithText,
     themes: countThemes(badWithText, lead.labels, type),
     enough: bad.length >= ENOUGH_BAD,
-    praise: praiseStats(lead, now, months),
+    praise: praiseStats(lead, now, months, from),
   };
 }
 
@@ -143,7 +179,7 @@ export function praiseOfOthers(leads: LeadResult[], except: number, now: Date, m
   let businesses = 0;
   for (const lead of leads) {
     if (lead.index === except) continue;
-    const p = praiseStats(lead, now, months);
+    const p = praiseStats(lead, now, months, rateFrom(lead, now, months));
     if (p.read === 0) continue;
     businesses++;
     read += p.read;
@@ -194,6 +230,8 @@ export type MarketStats = {
 export function marketStats(ranked: RankedLead[], type: BusinessType, allowed: Set<string>): MarketStats {
   const reviews = ranked.reduce((n, r) => n + r.stats.total, 0);
   const bad = ranked.reduce((n, r) => n + r.stats.bad, 0);
+  // The share uses the bad reviews inside each business's rate window, over the reviews in that window.
+  const rateBad = ranked.reduce((n, r) => n + r.stats.rateBad, 0);
   const replied = ranked.reduce((n, r) => n + r.stats.ownerReplied, 0);
   const withText = ranked.reduce((n, r) => n + r.stats.badWithText.length, 0);
   const all = [...type.themes, ...type.shared];
@@ -215,5 +253,5 @@ export function marketStats(ranked: RankedLead[], type: BusinessType, allowed: S
     })
     .filter((t) => t.count > 0)
     .sort((a, b) => b.count - a.count);
-  return { reviews, bad, badShare: reviews ? bad / reviews : 0, ownerReplyShare: bad ? replied / bad : 0, themes };
+  return { reviews, bad, badShare: reviews ? rateBad / reviews : 0, ownerReplyShare: bad ? replied / bad : 0, themes };
 }

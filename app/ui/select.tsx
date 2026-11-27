@@ -108,7 +108,7 @@ export function Select<T extends string | number>({
             show();
           }
         }}
-        className={`ui-field inline-flex items-center rounded-[6px] font-semibold text-ink ${small ? "text-small h-7 gap-1.5 pr-2 pl-2.5" : "text-body h-8 gap-2 pr-2.5 pl-3"}`}
+        className={`ui-field inline-flex items-center whitespace-nowrap rounded-[6px] font-semibold text-ink ${small ? "text-small h-7 gap-1.5 pr-2 pl-2.5" : "text-body h-8 gap-2 pr-2.5 pl-3"}`}
       >
         <span className="figures">{options[current]?.label}</span>
         <svg

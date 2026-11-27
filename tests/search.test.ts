@@ -7,10 +7,11 @@ import { MAX_QUOTE_WORDS, quoteFor, quotesForTheme } from "@/lib/quotes";
 import { createSampleApi, SAMPLE_BUSINESSES } from "@/lib/sample-data";
 import { findBusinesses, isCurrentSearch, isSavedLead, leadKey, pullLead, runSearch, searchKey, splitReviews } from "@/lib/search";
 import { loadEntries, loadLead, loadSavedSearch, loadSearchResult, saveEntries, saveLead, saveSearch } from "@/lib/search-store";
-import { keepFor } from "@/lib/owner";
+import { expiresAt, keepFor } from "@/lib/owner";
+import { visibleEntries } from "@/lib/recent";
 import { addEntry, deleteEntry } from "@/lib/recent";
 import { createMemoryStore } from "@/lib/store/memory";
-import { complaintCount, leadStats, marketStats, parsePeriod, pendingBusinesses, PERIODS, periodLabel, rankForPeriod } from "@/lib/stats";
+import { complaintCount, leadStats, marketStats, parsePeriod, pendingBusinesses, PERIODS, periodLabel, periodsFor, rankForPeriod } from "@/lib/stats";
 import { businessTypeFor } from "@/lib/themes";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
 import type { Review } from "@/lib/types";
@@ -144,10 +145,10 @@ describe("period stats", () => {
       let previous = -1;
       for (const months of PERIODS) {
         const s = leadStats(lead, type, now, months);
-        expect(s.good + s.neutral + s.bad).toBe(s.total);
+        expect(s.good + s.neutral + s.rateBad).toBe(s.total);
         expect(s.total).toBeGreaterThanOrEqual(previous);
         previous = s.total;
-        if (s.total) expect(s.badShare).toBeCloseTo(s.bad / s.total);
+        if (s.total) expect(s.badShare).toBeCloseTo(s.rateBad / s.total);
       }
     }
   });
@@ -159,6 +160,27 @@ describe("period stats", () => {
     expect(leadStats(busy, type, now, 24).partial).toBe(true);
     const quiet = result.leads.find((l) => l.business.reviewCount < 200);
     if (quiet) expect(leadStats(quiet, type, now, 24).partial).toBe(false);
+  });
+
+  it("works out rates from the reviews read in full, and keeps every bad review found as evidence", async () => {
+    const result = await run("plumbers", "Austin, TX");
+    const base = result.leads[0];
+    const day = (daysAgo: number) => new Date(now.getTime() - daysAgo * 86_400_000).toISOString();
+    const badReview = (id: string, daysAgo: number) => ({ ...base.badReviews[0], id, rating: 1, isoDate: day(daysAgo) });
+    // Newest reviews reach back 25 days: 71 good and 3 bad. The lowest-rated call found 20 older bad ones.
+    const lead = {
+      ...base,
+      coverageStart: day(25),
+      badReviews: [...[1, 5, 9].map((d) => badReview(`new${d}`, d)), ...Array.from({ length: 20 }, (_, i) => badReview(`old${i}`, 40 + i * 5))],
+      otherRatings: Array.from({ length: 71 }, (_, i) => [day(i % 24), 5, undefined] as (typeof base.otherRatings)[number]),
+    };
+    const s = leadStats(lead, type, now, 6);
+    expect(s.partial).toBe(true);
+    expect(s.bad).toBe(23);
+    expect(s.rateBad).toBe(3);
+    expect(s.total).toBe(74);
+    expect(s.badShare).toBeCloseTo(3 / 74);
+    expect(s.rating).toBeCloseTo((3 * 1 + 71 * 5) / 74);
   });
 
   it("ranks by bad reviews in the period, or by one complaint when it is chosen", async () => {
@@ -184,6 +206,11 @@ describe("period stats", () => {
     expect(parsePeriod("12", 6)).toBe(12);
     expect(parsePeriod("7", 6)).toBe(6);
     expect(parsePeriod(null, 3)).toBe(3);
+    // The demo offers 3 and 6 months only: a longer period in a link opens at 6.
+    expect(parsePeriod("24", 6, periodsFor(true))).toBe(6);
+    expect(parsePeriod("3", 6, periodsFor(true))).toBe(3);
+    expect(parsePeriod(null, 12, periodsFor(true))).toBe(6);
+    expect(periodsFor(false)).toEqual(PERIODS);
     expect(periodLabel(24)).toBe("2 years");
   });
 });
@@ -312,8 +339,28 @@ describe("owners", () => {
     expect(await loadEntries(store, "local")).toEqual([]);
   });
 
-  it("keeps a self-hosted search until deleted, and a demo visitor's for a day", () => {
-    expect(keepFor({})).toEqual({});
-    expect(keepFor({ PUBLIC_DEMO: "true" })).toEqual({ ttlSeconds: 86400 });
+  it("keeps a self-hosted search until deleted, a signed-in visitor's for 30 days, and a demo visitor's for a day", () => {
+    const now = Date.parse("2026-11-27T10:00:00Z");
+    expect(keepFor(undefined, {}, now)).toEqual({});
+    expect(keepFor(undefined, { PUBLIC_DEMO: "true" }, now)).toEqual({ ttlSeconds: 86400 });
+    expect(keepFor(undefined, { CONTEXT_SIGN_IN: "true" }, now)).toEqual({ ttlSeconds: 30 * 86400 });
+  });
+
+  it("counts a search's expiry from when it ran, so its businesses never outlive or outlast it", () => {
+    const signIn = { CONTEXT_SIGN_IN: "true" };
+    const ran = "2026-11-01T10:00:00Z";
+    // "Check 20 more" on day 10 saves the search and new businesses with the same end: Dec 1.
+    expect(keepFor(ran, signIn, Date.parse("2026-11-11T10:00:00Z"))).toEqual({ ttlSeconds: 20 * 86400 });
+    expect(expiresAt(ran, signIn)).toBe("2026-12-01T10:00:00.000Z");
+    expect(expiresAt(ran, {})).toBeNull();
+    // Past the end, a late write still expires within a minute.
+    expect(keepFor(ran, signIn, Date.parse("2026-12-05T00:00:00Z"))).toEqual({ ttlSeconds: 60 });
+  });
+
+  it("hides a sidebar entry once its search has expired", () => {
+    const entry = { business: "plumbers", city: "Austin, TX", title: null, pinned: false, createdAt: "2026-11-01T10:00:00Z", deletedAt: null };
+    const list = [{ ...entry, expiresAt: "2026-12-01T10:00:00.000Z" }, { ...entry, business: "roofers" }];
+    expect(visibleEntries(list, new Date("2026-11-30T10:00:00Z")).others).toHaveLength(2);
+    expect(visibleEntries(list, new Date("2026-12-01T10:00:01Z")).others.map((e) => e.business)).toEqual(["roofers"]);
   });
 });

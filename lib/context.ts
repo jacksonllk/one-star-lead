@@ -18,8 +18,13 @@ export const CALL_LIMIT_MS = 90_000;
 export const APP_TAG = "one-star-lead";
 
 export type ScrapeApi = {
-  /** `key_metadata.credits_consumed` is the credit use context.dev reports for the call. */
-  scrape(body: WebScrapeParams): PromiseLike<{ parsed: ParsedOutput; key_metadata?: { credits_consumed: number } }>;
+  /**
+   * `key_metadata.credits_consumed` is the credit use context.dev reports for the call. `cut` is true when the
+   * server shortened the response (the MCP path, lib/context-mcp.ts).
+   */
+  scrape(body: WebScrapeParams): PromiseLike<{ parsed: ParsedOutput; key_metadata?: { credits_consumed: number }; cut?: boolean }>;
+  /** True for the MCP path, whose responses are cut at about 80,000 characters (about 65 reviews). */
+  capped?: boolean;
 };
 
 /** A client for one key: the visitor's, or the server's own for self-hosters and the ready examples. */
@@ -52,6 +57,7 @@ export function savingResponsesOn(env: Record<string, string | undefined> = proc
  */
 export function withSavedResponses(api: ScrapeApi, dir: string): ScrapeApi {
   return {
+    capped: api.capped,
     async scrape(body) {
       const response = await api.scrape(body);
       const path = join(dir, savedResponseName(body));
@@ -102,13 +108,35 @@ export async function searchBusinesses(api: ScrapeApi, business: string, city: s
   return toBusinesses(response.parsed);
 }
 
-/** The business's newest reviews, up to `limit`, stripped of reviewer data. One call, whatever the limit. */
-export async function pullNewestReviews(api: ScrapeApi, business: Business, limit: number): Promise<Review[]> {
-  const response = await api.scrape({
-    url: business.reviewsUrl,
-    formats: { parse: true },
-    parseParams: { type: "prebuilt", parser: "google-maps-reviews", sort: "newest", limit },
-    tags: [APP_TAG],
-  });
-  return toReviews(response.parsed);
+const reviewsCall = (business: Business, limit: number, sort: "newest" | "lowest"): WebScrapeParams => ({
+  url: business.reviewsUrl,
+  formats: { parse: true },
+  parseParams: { type: "prebuilt", parser: "google-maps-reviews", sort, limit },
+  tags: [APP_TAG],
+});
+
+/**
+ * The business's newest reviews, up to `limit`, stripped of reviewer data, and the day they reach back to when older
+ * reviews exist that were not read (null when every review was read).
+ *
+ * On the regular API this is one call, whatever the limit. On the capped MCP path (signed-in visitors) a busy
+ * business's newest reviews are cut at about 65, so a second call adds its lowest-rated reviews: together they caught
+ * 96% of the recent bad reviews and every lead in an offline test on 59 saved businesses (27 Nov 2026). The second call
+ * runs only when the first was cut, so a quiet business still costs 1 credit.
+ */
+export async function pullReviews(
+  api: ScrapeApi,
+  business: Business,
+  limit: number,
+): Promise<{ reviews: Review[]; coveredSince: string | null }> {
+  const newest = await api.scrape(reviewsCall(business, limit, "newest"));
+  const reviews = toReviews(newest.parsed);
+  const oldestDay = (list: Review[]) =>
+    list.map((r) => r.isoDate).filter((d): d is string => d !== null).sort()[0] ?? null;
+  const partial = newest.cut === true || reviews.length >= limit;
+  const coveredSince = partial ? oldestDay(reviews) : null;
+  if (!(api.capped && newest.cut)) return { reviews, coveredSince };
+  const lowest = toReviews((await api.scrape(reviewsCall(business, limit, "lowest"))).parsed);
+  const seen = new Set(reviews.map((r) => r.id));
+  return { reviews: [...reviews, ...lowest.filter((r) => !seen.has(r.id))], coveredSince };
 }

@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { sampleDataOn } from "@/lib/sample-data";
+import { readsLimited } from "@/lib/context-sign-in";
 import { loadSettings } from "@/lib/settings";
 import { businessTypeById } from "@/lib/themes";
 import { PageBar } from "@/app/ui/nav";
@@ -61,6 +62,7 @@ async function Results({
       nowIso={new Date().toISOString()}
       defaultPeriod={settings.recentMonths}
       reviewsPulled={settings.reviewsPulled}
+      limited={readsLimited()}
       sample={sampleDataOn()}
       minReviews={settings.minReviews}
       maxReviews={settings.maxReviews}

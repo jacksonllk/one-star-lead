@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { resultsPath, searchFromPath } from "@/lib/links";
+import { REPO_URL, resultsPath, searchFromPath } from "@/lib/links";
 import { sameSearch } from "@/lib/search-words";
 import {
   deleteEntry,
@@ -12,6 +12,7 @@ import {
   pinEntry,
   renameEntry,
   restoreEntry,
+  SIGN_IN_KEEP_DAYS,
   TITLE_MAX,
   visibleEntries,
   type SearchEntry,
@@ -30,6 +31,7 @@ import {
   SIDEBAR_RAIL,
   type SidebarPrefs,
 } from "@/lib/sidebar-prefs";
+import { AccountStatus } from "./account";
 import { openFindLeads } from "./find-leads";
 import { HoverCard } from "./hover-card";
 import { Menu } from "./menu";
@@ -38,7 +40,7 @@ import { forgetSearch, useSearchStatus, type SearchStatus } from "./reading";
 import { SoftLink } from "./soft-link";
 import { Sheet, useSheet } from "./sheet";
 import { sidebarState, useSidebarCollapsed } from "./sidebar-state";
-import { button, hover } from "./styles";
+import { button, hover, link } from "./styles";
 import { Toast, useToast } from "./toast";
 
 const LOGO = "/one-star-lead-logo.png";
@@ -330,19 +332,42 @@ function SearchList({
  * The searches, then Find leads at the bottom: the open sidebar and the phone menu show the same content.
  * Find leads opens the search box over the page. The phone menu closes first.
  */
+/** Sign-in mode only (CONTEXT_SIGN_IN=true): whether this visitor is signed in with context.dev. Null otherwise. */
+export type Account = { signedIn: boolean } | null;
+
+/** Above Find leads in sign-in mode: the visitor's context.dev account (AccountStatus). Nothing on a self-hosted copy. */
+function AccountLine({ account }: { account: Account }) {
+  if (!account) return null;
+  return <AccountStatus place="sidebar" />;
+}
+
 function NavBody({
   searches,
+  account = null,
   onNavigate,
 }: {
   searches: SearchEntry[] | null;
+  account?: Account;
   onNavigate?: () => void;
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <nav className="min-h-0 flex-1 overflow-y-auto px-1.5 pt-3 pb-4">
         <SearchList searches={searches} onNavigate={onNavigate} />
+        {/* Sign-in mode only: the demo's database deletes searches (lib/owner.ts, keepDays). */}
+        {account && (
+          <p className="text-small px-2.5 pt-4 text-muted">
+            Searches are deleted {SIGN_IN_KEEP_DAYS} days after they run. To
+            keep them longer,{" "}
+            <a href={REPO_URL} className={link}>
+              host your own copy
+            </a>
+            .
+          </p>
+        )}
       </nav>
       <div className="border-t border-rule p-3">
+        <AccountLine account={account} />
         <button
           type="button"
           onClick={() => {
@@ -370,9 +395,11 @@ function saveSidebar(prefs: SidebarPrefs) {
 export function Sidebar({
   searches,
   initial,
+  account = null,
 }: {
   searches: SearchEntry[] | null;
   initial: SidebarPrefs;
+  account?: Account;
 }) {
   const [prefs, setPrefs] = useState(initial);
   const [dragging, setDragging] = useState(false);
@@ -437,7 +464,7 @@ export function Sidebar({
           <div className="flex h-14 shrink-0 items-center px-3">
             <Brand />
           </div>
-          <NavBody searches={searches} />
+          <NavBody searches={searches} account={account} />
           <div
             role="separator"
             aria-orientation="vertical"
@@ -582,7 +609,13 @@ function IconButton({
 }
 
 /** On phones: a 48px top bar with the logo and a menu button that opens the same content as a side panel. */
-export function PhoneBar({ searches }: { searches: SearchEntry[] | null }) {
+export function PhoneBar({
+  searches,
+  account = null,
+}: {
+  searches: SearchEntry[] | null;
+  account?: Account;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -608,23 +641,31 @@ export function PhoneBar({ searches }: { searches: SearchEntry[] | null }) {
           </svg>
         </button>
       </header>
-      {open && <PhoneMenu searches={searches} onClose={() => setOpen(false)} />}
+      {open && (
+        <PhoneMenu
+          searches={searches}
+          account={account}
+          onClose={() => setOpen(false)}
+        />
+      )}
     </>
   );
 }
 
 function PhoneMenu({
   searches,
+  account,
   onClose,
 }: {
   searches: SearchEntry[] | null;
+  account: Account;
   onClose: () => void;
 }) {
   const { shown, close } = useSheet(onClose);
   return (
     <Sheet title="Menu" shown={shown} onClose={close}>
       <div className="flex h-full flex-col">
-        <NavBody searches={searches} onNavigate={close} />
+        <NavBody searches={searches} account={account} onNavigate={close} />
       </div>
     </Sheet>
   );

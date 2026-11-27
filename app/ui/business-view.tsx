@@ -13,6 +13,7 @@ import type { SearchResult } from "@/lib/search";
 import {
   leadStats,
   periodLabel,
+  periodsFor,
   praiseOfOthers,
   rankForPeriod,
   STANDS_OUT,
@@ -24,8 +25,8 @@ import { Marked } from "./marked";
 import { HoverCard } from "./hover-card";
 import { PeriodSelect } from "./period-select";
 import {
+  CoverageNote,
   FALL,
-  PartialMark,
   ratingDelta,
   trendWords,
   useListParams,
@@ -45,6 +46,7 @@ type Props = {
   nowIso: string;
   defaultPeriod: number;
   reviewsPulled: number;
+  limited: boolean;
   senderName: string;
   /** The results page's starting review range, so Previous and Next follow the same list. */
   minReviews: number;
@@ -80,6 +82,7 @@ export function BusinessView({
   nowIso,
   defaultPeriod,
   reviewsPulled,
+  limited,
   senderName,
   minReviews,
   maxReviews,
@@ -92,6 +95,7 @@ export function BusinessView({
   const { period, complaint, range, set, query } = useListParams(
     defaultPeriod,
     startRange,
+    periodsFor(limited),
   );
   const label = periodLabel(period);
   const lead = result.leads.find((l) => l.index === index)!;
@@ -213,8 +217,9 @@ export function BusinessView({
       <div className="@container mx-auto w-full max-w-[1200px] px-(--gutter) pt-3 pb-10">
         {/* 1. Why this business is a lead, and how to reach it. */}
         <header>
-          <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
-            <div className="min-w-0">
+          <div className="flex items-start gap-6">
+            {/* The name truncates, so Previous and Next stay at the top right at any width. */}
+            <div className="min-w-0 flex-1">
               {position >= 0 && (
                 <p className={`${text.head} figures`}>
                   Lead {position + 1} of {ranked.length}
@@ -222,7 +227,7 @@ export function BusinessView({
               )}
               <h1 className={`${text.title} mt-0.5 truncate`}>{b.name}</h1>
             </div>
-            <div className="ml-auto flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               <StepLink
                 href={prev ? `${listPath}/${prev.index}${query}` : null}
                 label="Previous"
@@ -315,17 +320,25 @@ export function BusinessView({
           aria-label="Review statistics"
           className="mt-5 min-w-0 rounded-[8px] border border-rule bg-panel"
         >
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-3 pb-2.5">
-            <h2 className={text.card}>Review statistics</h2>
-            {stats.partial && stats.coverageStart && (
-              <span className={`${text.meta} flex items-center gap-1`}>
-                <PartialMark /> Only reviews since{" "}
-                {shortDate(stats.coverageStart)} were checked: this business
-                gets more than {reviewsPulled} reviews in {label}.
-              </span>
-            )}
-            <span className="ml-auto">
+          <div className="flex items-start gap-3 px-4 pt-3 pb-2.5">
+            {/* The title and its note wrap in the space left, so the period stays at the top right at any width. */}
+            <div className="flex min-h-7 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+              <h2 className={text.card}>Review statistics</h2>
+              {stats.partial && stats.coverageStart && (
+                <span className={text.meta}>
+                  <span>
+                    <CoverageNote
+                      stats={stats}
+                      limited={limited}
+                      reviewsPulled={reviewsPulled}
+                    />
+                  </span>
+                </span>
+              )}
+            </div>
+            <span className="shrink-0">
               <PeriodSelect
+                periods={periodsFor(limited)}
                 value={period}
                 onChange={(p) => set({ period: p })}
                 small
@@ -373,7 +386,7 @@ export function BusinessView({
             </Fact>
             <Fact
               label="Bad reviews"
-              note={`${stats.bad} of ${stats.total} reviews`}
+              note={`${stats.rateBad} of ${stats.total} reviews`}
             >
               {percent(stats.badShare)}
             </Fact>

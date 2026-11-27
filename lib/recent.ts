@@ -16,7 +16,15 @@ export type SearchEntry = {
   createdAt: string;
   /** Set by Delete. The search hides at once. Its data goes UNDO_SECONDS later, so Undo can bring it back. */
   deletedAt: string | null;
+  /** When the store deletes the search (lib/owner.ts, expiresAt). Missing or null: kept until deleted. */
+  expiresAt?: string | null;
 };
+
+/** True once the search behind this entry has been deleted by the store. */
+export const expired = (e: SearchEntry, now = new Date()) => !!e.expiresAt && Date.parse(e.expiresAt) <= now.getTime();
+
+/** Days a signed-in visitor's search is kept (CONTEXT_SIGN_IN=true). Here so the sidebar can say it. */
+export const SIGN_IN_KEEP_DAYS = 30;
 
 /** The search boxes take 80 characters, and so does a name. */
 export const TITLE_MAX = 80;
@@ -34,8 +42,8 @@ export function entryTitle(e: Pick<SearchEntry, "business" | "city" | "title">):
 const newestFirst = (a: SearchEntry, b: SearchEntry) => b.createdAt.localeCompare(a.createdAt);
 
 /** The list as the sidebar shows it: pinned first, then the rest, each newest first. Deleted searches are left out. */
-export function visibleEntries(list: SearchEntry[]): { pinned: SearchEntry[]; others: SearchEntry[] } {
-  const live = list.filter((e) => !e.deletedAt).sort(newestFirst);
+export function visibleEntries(list: SearchEntry[], now = new Date()): { pinned: SearchEntry[]; others: SearchEntry[] } {
+  const live = list.filter((e) => !e.deletedAt && !expired(e, now)).sort(newestFirst);
   return { pinned: live.filter((e) => e.pinned), others: live.filter((e) => !e.pinned) };
 }
 
@@ -47,7 +55,10 @@ const change = (list: SearchEntry[], target: Target, edit: (e: SearchEntry) => S
  * Adds a search, or moves it to the top when the same search (in any wording) is listed. A listed search keeps its
  * name and pin. A deleted one comes back as new.
  */
-export function addEntry(list: SearchEntry[], search: Target & { createdAt: string }): SearchEntry[] {
+export function addEntry(
+  list: SearchEntry[],
+  search: Target & { createdAt: string; expiresAt?: string | null },
+): SearchEntry[] {
   const existing = list.find((e) => sameSearch(e, search));
   const fresh: SearchEntry = {
     business: search.business.slice(0, TITLE_MAX),
@@ -56,6 +67,7 @@ export function addEntry(list: SearchEntry[], search: Target & { createdAt: stri
     pinned: existing && !existing.deletedAt ? existing.pinned : false,
     createdAt: search.createdAt,
     deletedAt: null,
+    expiresAt: search.expiresAt ?? null,
   };
   return [fresh, ...list.filter((e) => !sameSearch(e, search))];
 }
@@ -94,7 +106,8 @@ const isEntry = (v: unknown): v is SearchEntry => {
     typeof e.createdAt === "string" &&
     (e.title === null || typeof e.title === "string") &&
     typeof e.pinned === "boolean" &&
-    (e.deletedAt === null || typeof e.deletedAt === "string")
+    (e.deletedAt === null || typeof e.deletedAt === "string") &&
+    (e.expiresAt === undefined || e.expiresAt === null || typeof e.expiresAt === "string")
   );
 };
 
