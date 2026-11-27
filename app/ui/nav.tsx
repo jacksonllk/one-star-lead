@@ -2,10 +2,26 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { resultsPath } from "@/lib/links";
-import type { RecentSearch } from "@/lib/recent";
+import { resultsPath, searchFromPath } from "@/lib/links";
+import { sameSearch } from "@/lib/search-words";
+import {
+  deleteEntry,
+  entryTitle,
+  pinEntry,
+  renameEntry,
+  restoreEntry,
+  TITLE_MAX,
+  visibleEntries,
+  type SearchEntry,
+} from "@/lib/recent";
+import {
+  deleteSearch,
+  pinSearch,
+  renameSearch,
+  restoreSearch,
+} from "@/app/actions";
 import {
   clampWidth,
   formatSidebar,
@@ -16,10 +32,14 @@ import {
 } from "@/lib/sidebar-prefs";
 import { openFindLeads } from "./find-leads";
 import { HoverCard } from "./hover-card";
+import { Menu } from "./menu";
+import { Modal } from "./modal";
+import { forgetSearch, useSearchStatus, type SearchStatus } from "./reading";
 import { SoftLink } from "./soft-link";
 import { Sheet, useSheet } from "./sheet";
 import { sidebarState, useSidebarCollapsed } from "./sidebar-state";
 import { button, hover } from "./styles";
+import { Toast, useToast } from "./toast";
 
 const LOGO = "/one-star-lead-logo.png";
 
@@ -54,58 +74,152 @@ export function Brand({ large = false }: { large?: boolean }) {
   );
 }
 
-/** The recent searches, the current one marked. Reads the address, so it renders only once the list has loaded. */
-function RecentLinks({
-  recent,
-  onNavigate,
-}: {
-  recent: RecentSearch[];
-  onNavigate?: () => void;
-}) {
-  const pathname = usePathname();
+/** True when the address shows this search, its list or one of its businesses, in any wording. */
+function onPath(pathname: string, entry: SearchEntry): boolean {
+  const shown = searchFromPath(pathname);
+  return shown !== null && sameSearch(shown, entry);
+}
+
+/** True when the page open now shows this search. Read from the address bar, for actions taken outside rendering. */
+const isOpen = (entry: SearchEntry) => onPath(window.location.pathname, entry);
+
+/** A search's status line while this tab reads it: a spinner while reading, then nothing. */
+function StatusLine({ status }: { status: SearchStatus | null }) {
+  if (!status || (!status.reading && !status.waiting)) return null;
   return (
-    <ul className="space-y-px">
-      {recent.map((s) => {
-        const href = resultsPath(s.business, s.city);
-        const active = pathname === href || pathname.startsWith(`${href}/`);
-        return (
-          <li key={href}>
-            <Link
-              href={href}
-              onClick={onNavigate}
-              aria-current={active ? "page" : undefined}
-              className={`relative block rounded-[6px] py-1.5 pr-2.5 pl-3 ${active ? "bg-ink/[0.05]" : hover}`}
-            >
-              {active && (
-                <span
-                  aria-hidden
-                  className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-ink"
-                />
-              )}
-              <span
-                className={`text-body block truncate ${active ? "font-semibold text-ink" : "text-copy"}`}
-              >
-                {s.business}
-              </span>
-              <span className="text-small block truncate text-muted">
-                {s.city}
-              </span>
-            </Link>
-          </li>
-        );
-      })}
-    </ul>
+    <span className="text-small mt-0.5 flex items-center gap-1.5 text-muted">
+      {status.reading ? (
+        <span className="ui-spinner shrink-0" aria-hidden />
+      ) : (
+        <span
+          aria-hidden
+          className="size-1.5 shrink-0 rounded-full bg-muted/60"
+        />
+      )}
+      <span className="figures truncate">
+        {status.reading ? "Reading" : "In line"} · {status.done} of{" "}
+        {status.total}
+      </span>
+    </span>
   );
 }
 
-function RecentList({
-  recent,
+/**
+ * One search in the sidebar, like a chat in a chat app: its name, a status line while its businesses are read,
+ * an unread dot when it finished while another search was open, and a "⋯" menu with Rename, Pin and Delete.
+ */
+function SearchItem({
+  entry,
+  onNavigate,
+  onRename,
+  onPin,
+  onDelete,
+}: {
+  entry: SearchEntry;
+  onNavigate?: () => void;
+  onRename: (title: string) => void;
+  onPin: () => void;
+  onDelete: () => void;
+}) {
+  const pathname = usePathname();
+  const href = resultsPath(entry.business, entry.city);
+  const active = onPath(pathname, entry);
+  const title = entryTitle(entry);
+  const status = useSearchStatus(entry);
+  const [editing, setEditing] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (editing) input.current?.select();
+  }, [editing]);
+
+  if (editing) {
+    const finish = (save: boolean) => {
+      if (save) onRename(input.current?.value ?? "");
+      setEditing(false);
+    };
+    return (
+      <li className="px-1 py-0.5">
+        <input
+          ref={input}
+          defaultValue={title}
+          maxLength={TITLE_MAX}
+          aria-label="Search name"
+          onKeyDown={(e) => {
+            if (e.key === "Enter") finish(true);
+            if (e.key === "Escape") finish(false);
+          }}
+          onBlur={() => finish(true)}
+          className="ui-field text-body h-8 w-full rounded-[6px] px-2"
+        />
+      </li>
+    );
+  }
+
+  return (
+    <li className="group relative">
+      <Link
+        href={href}
+        onClick={onNavigate}
+        aria-current={active ? "page" : undefined}
+        className={`relative block rounded-[6px] py-1.5 pr-9 pl-3 ${active ? "bg-ink/[0.05]" : hover}`}
+      >
+        {active && (
+          <span
+            aria-hidden
+            className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-ink"
+          />
+        )}
+        <span
+          className={`text-body block truncate ${active ? "font-semibold text-ink" : "text-copy"}`}
+        >
+          {title}
+        </span>
+        <StatusLine status={status} />
+      </Link>
+      {status?.unseen && !active && !menuOpen && (
+        <span
+          aria-label="New results"
+          className="pointer-events-none absolute top-1/2 right-3 size-2 -translate-y-1/2 rounded-full bg-[#1F9D74] group-hover:opacity-0"
+        />
+      )}
+      <Menu
+        label={`Options for ${title}`}
+        onOpenChange={setMenuOpen}
+        // Inside the row: a 28px button 2px from the top fits the 32px one-line row and lines up with the name.
+        className={`absolute top-0.5 right-1 ${menuOpen ? "" : "md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100"}`}
+        items={[
+          { label: "Rename", onSelect: () => setEditing(true) },
+          { label: entry.pinned ? "Unpin" : "Pin to top", onSelect: onPin },
+          { label: "Delete", onSelect: onDelete, danger: true },
+        ]}
+      />
+    </li>
+  );
+}
+
+/**
+ * The owner's searches: pinned ones first, then the rest, each newest first. Changes show at once and are saved in
+ * the background. Delete asks first, then can be undone from the toast for a few seconds.
+ */
+function SearchList({
+  searches,
   onNavigate,
 }: {
-  recent: RecentSearch[] | null;
+  searches: SearchEntry[] | null;
   onNavigate?: () => void;
 }) {
-  if (recent === null) {
+  const router = useRouter();
+  const [list, setList] = useState(searches);
+  const [from, setFrom] = useState(searches);
+  if (from !== searches) {
+    setFrom(searches);
+    setList(searches);
+  }
+  const { toast, notify, dismiss } = useToast();
+  const [confirming, setConfirming] = useState<SearchEntry | null>(null);
+
+  if (list === null) {
     return (
       <div className="space-y-3 px-2.5 pt-1" aria-busy="true">
         <div className="ui-skeleton h-3 w-28" />
@@ -113,31 +227,120 @@ function RecentList({
       </div>
     );
   }
-  if (recent.length === 0)
+  const { pinned, others } = visibleEntries(list);
+  if (pinned.length + others.length === 0)
     return (
       <p className="text-small px-2.5 text-muted">
         Your searches will show here.
       </p>
     );
-  return <RecentLinks recent={recent} onNavigate={onNavigate} />;
+
+  const save = (next: SearchEntry[], action: () => Promise<void>) => {
+    setList(next);
+    void action();
+  };
+  const remove = (entry: SearchEntry) => {
+    const target = { business: entry.business, city: entry.city };
+    forgetSearch(target);
+    save(deleteEntry(list, target, new Date()), () => deleteSearch(target));
+    if (isOpen(entry)) router.push("/");
+    notify("Search deleted.", {
+      label: "Undo",
+      onClick: () =>
+        save(restoreEntry(list, target), () => restoreSearch(target)),
+    });
+  };
+  const item = (entry: SearchEntry) => {
+    const target = { business: entry.business, city: entry.city };
+    return (
+      <SearchItem
+        key={`${entry.business}|${entry.city}`}
+        entry={entry}
+        onNavigate={onNavigate}
+        onRename={(title) =>
+          save(renameEntry(list, target, title), () =>
+            renameSearch(target, title),
+          )
+        }
+        onPin={() =>
+          save(pinEntry(list, target, !entry.pinned), () =>
+            pinSearch(target, !entry.pinned),
+          )
+        }
+        onDelete={() => setConfirming(entry)}
+      />
+    );
+  };
+
+  return (
+    <>
+      {pinned.length > 0 && (
+        <>
+          <p className="label px-2.5 pt-1 pb-1.5">Pinned</p>
+          <ul className="space-y-px pb-3">{pinned.map(item)}</ul>
+        </>
+      )}
+      {others.length > 0 && (
+        <>
+          <p className="label px-2.5 pt-1 pb-1.5">Searches</p>
+          <ul className="space-y-px">{others.map(item)}</ul>
+        </>
+      )}
+      <Toast toast={toast} onDismiss={dismiss} />
+      {confirming && (
+        <Modal
+          title="Delete this search?"
+          width={420}
+          onClose={() => setConfirming(null)}
+          footer={(close) => (
+            <>
+              {/* Cancel has focus, so a stray Enter keeps the search. */}
+              <button
+                type="button"
+                autoFocus
+                onClick={close}
+                className={button.secondary}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  remove(confirming);
+                  close();
+                }}
+                className={button.danger}
+              >
+                Delete
+              </button>
+            </>
+          )}
+        >
+          <p className="text-body text-copy">
+            This removes &ldquo;{entryTitle(confirming)}&rdquo; and its saved
+            results.
+          </p>
+        </Modal>
+      )}
+    </>
+  );
 }
 
 /**
- * The recent searches, then Find leads at the bottom: the open sidebar and the phone menu show the same content.
+ * The searches, then Find leads at the bottom: the open sidebar and the phone menu show the same content.
  * Find leads opens the search box over the page. The phone menu closes first.
  */
 function NavBody({
-  recent,
+  searches,
   onNavigate,
 }: {
-  recent: RecentSearch[] | null;
+  searches: SearchEntry[] | null;
   onNavigate?: () => void;
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <p className="label px-4 pt-3 pb-1.5">Recent searches</p>
-      <nav className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-4">
-        <RecentList recent={recent} onNavigate={onNavigate} />
+      <nav className="min-h-0 flex-1 overflow-y-auto px-1.5 pt-3 pb-4">
+        <SearchList searches={searches} onNavigate={onNavigate} />
       </nav>
       <div className="border-t border-rule p-3">
         <button
@@ -165,10 +368,10 @@ function saveSidebar(prefs: SidebarPrefs) {
  * the whole top row. The width and the collapsed state are saved in a cookie.
  */
 export function Sidebar({
-  recent,
+  searches,
   initial,
 }: {
-  recent: RecentSearch[] | null;
+  searches: SearchEntry[] | null;
   initial: SidebarPrefs;
 }) {
   const [prefs, setPrefs] = useState(initial);
@@ -234,7 +437,7 @@ export function Sidebar({
           <div className="flex h-14 shrink-0 items-center px-3">
             <Brand />
           </div>
-          <NavBody recent={recent} />
+          <NavBody searches={searches} />
           <div
             role="separator"
             aria-orientation="vertical"
@@ -379,7 +582,7 @@ function IconButton({
 }
 
 /** On phones: a 48px top bar with the logo and a menu button that opens the same content as a side panel. */
-export function PhoneBar({ recent }: { recent: RecentSearch[] | null }) {
+export function PhoneBar({ searches }: { searches: SearchEntry[] | null }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -405,23 +608,23 @@ export function PhoneBar({ recent }: { recent: RecentSearch[] | null }) {
           </svg>
         </button>
       </header>
-      {open && <PhoneMenu recent={recent} onClose={() => setOpen(false)} />}
+      {open && <PhoneMenu searches={searches} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
 function PhoneMenu({
-  recent,
+  searches,
   onClose,
 }: {
-  recent: RecentSearch[] | null;
+  searches: SearchEntry[] | null;
   onClose: () => void;
 }) {
   const { shown, close } = useSheet(onClose);
   return (
     <Sheet title="Menu" shown={shown} onClose={close}>
       <div className="flex h-full flex-col">
-        <NavBody recent={recent} onNavigate={close} />
+        <NavBody searches={searches} onNavigate={close} />
       </div>
     </Sheet>
   );

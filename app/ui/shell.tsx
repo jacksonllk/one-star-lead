@@ -1,14 +1,21 @@
 import { cookies } from "next/headers";
+import { connection } from "next/server";
 import { Suspense, type ReactNode } from "react";
-import { parseRecent, RECENT_COOKIE } from "@/lib/recent";
+import { currentOwner } from "@/lib/owner";
+import { loadEntries } from "@/lib/search-store";
+import { getStore } from "@/lib/store";
 import { parseSidebar, SIDEBAR_COOKIE } from "@/lib/sidebar-prefs";
 import { FindLeadsDialog } from "./find-leads";
 import { Footer } from "./footer";
 import { PhoneBar, Sidebar } from "./nav";
 
-/** The viewer's own recent searches, from their cookie. */
-export async function loadRecent() {
-  return parseRecent((await cookies()).get(RECENT_COOKIE)?.value);
+/** The owner's searches for the sidebar: every one on a self-hosted copy, this visitor's own on a public demo. */
+export async function loadSearches() {
+  // Read on every request: the list changes with each search, so it must never be built ahead of time.
+  await connection();
+  const store = getStore().store;
+  const owner = await currentOwner();
+  return store && owner ? loadEntries(store, owner) : [];
 }
 
 /** The app shell: the sidebar on wide screens, the top bar on phones, the page, the footer, and the Find leads box. */
@@ -16,12 +23,12 @@ export function ToolShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-dvh">
       <Suspense
-        fallback={<Sidebar recent={null} initial={parseSidebar(undefined)} />}
+        fallback={<Sidebar searches={null} initial={parseSidebar(undefined)} />}
       >
         <LoadedSidebar />
       </Suspense>
       <div className="flex min-w-0 flex-1 flex-col">
-        <Suspense fallback={<PhoneBar recent={null} />}>
+        <Suspense fallback={<PhoneBar searches={null} />}>
           <LoadedPhoneBar />
         </Suspense>
         <main className="flex flex-1 flex-col">{children}</main>
@@ -36,9 +43,9 @@ export function ToolShell({ children }: { children: ReactNode }) {
 
 async function LoadedSidebar() {
   const initial = parseSidebar((await cookies()).get(SIDEBAR_COOKIE)?.value);
-  return <Sidebar recent={await loadRecent()} initial={initial} />;
+  return <Sidebar searches={await loadSearches()} initial={initial} />;
 }
 
 async function LoadedPhoneBar() {
-  return <PhoneBar recent={await loadRecent()} />;
+  return <PhoneBar searches={await loadSearches()} />;
 }

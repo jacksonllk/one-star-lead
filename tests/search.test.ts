@@ -1,10 +1,14 @@
 // End to end on made-up data: search, filter, pull, keep, sort, rank. The Wednesday checkpoint, as a test.
 import { describe, expect, it } from "vitest";
 import { keywordClassifier } from "@/lib/classifier";
+import { namesSomeone } from "@/lib/names";
+import { readPraise } from "@/lib/praise";
 import { MAX_QUOTE_WORDS, quoteFor, quotesForTheme } from "@/lib/quotes";
 import { createSampleApi } from "@/lib/sample-data";
 import { findBusinesses, isCurrentSearch, isSavedLead, leadKey, pullLead, runSearch, searchKey, splitReviews } from "@/lib/search";
-import { loadSearchResult, saveLead } from "@/lib/search-store";
+import { loadEntries, loadLead, loadSavedSearch, loadSearchResult, saveEntries, saveLead, saveSearch } from "@/lib/search-store";
+import { keepFor } from "@/lib/owner";
+import { addEntry, deleteEntry } from "@/lib/recent";
 import { createMemoryStore } from "@/lib/store/memory";
 import { complaintCount, leadStats, marketStats, parsePeriod, pendingBusinesses, PERIODS, periodLabel, rankForPeriod } from "@/lib/stats";
 import { businessTypeFor } from "@/lib/themes";
@@ -62,8 +66,14 @@ describe("a whole search on sample data", () => {
     expect(isSavedLead({ failed: true })).toBe(true);
   });
 
-  it("finds a saved search whatever the case or spacing", () => {
-    expect(searchKey(" Plumbers ", "Austin,  TX")).toBe(searchKey("plumbers", "austin, tx"));
+  it("finds a saved search whatever the case, spacing, punctuation, plural or state name", () => {
+    const key = searchKey("local", "plumbers", "Austin, TX");
+    for (const [b, c] of [[" Plumbers ", "Austin,  TX"], ["plumber", "austin,tx"], ["Plumbers", "Austin, Texas"], ["PLUMBERS", "austin tx"]]) {
+      expect(searchKey("local", b, c)).toBe(key);
+    }
+    expect(searchKey("local", "auto repair shops", "Kansas City, Missouri")).toBe(searchKey("local", "auto repair shop", "Kansas City, MO"));
+    expect(searchKey("local", "plumbers", "Austin")).not.toBe(key);
+    expect(searchKey("local", "glass repair", "Reno, NV")).not.toBe(searchKey("local", "glas repair", "Reno, NV"));
   });
 });
 
@@ -72,17 +82,17 @@ describe("reading businesses one at a time", () => {
     const api = createSampleApi();
     const search = await findBusinesses({ api, business: "plumbers", city: "Austin, TX", settings: DEFAULT_SETTINGS });
     const store = createMemoryStore();
-    await store.set(searchKey("plumbers", "Austin, TX"), search);
+    await store.set(searchKey("local", "plumbers", "Austin, TX"), search);
     return { api, search, store };
   };
 
   it("loads a search with the businesses read so far, and lists the rest as still to read", async () => {
     const { api, search, store } = await steps();
     const first = await pullLead({ api, search, kept: search.kept[0], settings: DEFAULT_SETTINGS, classify: keywordClassifier });
-    await saveLead(store, search.id, 1, { lead: first });
-    await saveLead(store, search.id, 2, { failed: true });
+    await saveLead(store, "local", search, search.kept[0], { lead: first });
+    await saveLead(store, "local", search, search.kept[1], { failed: true });
 
-    const result = (await loadSearchResult(store, " Plumbers", "austin, tx"))!;
+    const result = (await loadSearchResult(store, "local", " Plumbers", "austin, tx"))!;
     expect(result.leads.map((l) => l.index)).toEqual([1]);
     expect(result.failed).toEqual([2]);
     expect(pendingBusinesses(result).map((k) => k.index)).toEqual(search.kept.slice(2).map((k) => k.index));
@@ -90,11 +100,35 @@ describe("reading businesses one at a time", () => {
 
   it("never mixes in businesses saved by an earlier run of the same search", async () => {
     const { search, store } = await steps();
-    await saveLead(store, "an-earlier-run", 1, { failed: true });
+    await saveLead(store, "local", { ...search, id: "an-earlier-run" }, search.kept[0], { failed: true });
     expect(leadKey(search.id, 1)).not.toBe(leadKey("an-earlier-run", 1));
-    const result = (await loadSearchResult(store, "plumbers", "Austin, TX"))!;
+    const result = (await loadSearchResult(store, "local", "plumbers", "Austin, TX"))!;
     expect(result.failed).toEqual([]);
     expect(pendingBusinesses(result)).toHaveLength(search.kept.length);
+  });
+});
+
+describe("sharing a business between searches", () => {
+  it("reuses a business read by a differently worded search, at this search's position", async () => {
+    const api = createSampleApi();
+    const store = createMemoryStore();
+    const a = await findBusinesses({ api, business: "plumbers", city: "Austin, TX", settings: DEFAULT_SETTINGS });
+    const b = { ...a, id: "another-run", kept: [...a.kept].reverse().map((k, i) => ({ ...k, index: i + 1 })) };
+    const lead = await pullLead({ api, search: a, kept: a.kept[0], settings: DEFAULT_SETTINGS, classify: keywordClassifier });
+    await saveLead(store, "local", a, a.kept[0], { lead });
+
+    const same = b.kept.find((k) => k.business.placeId === a.kept[0].business.placeId)!;
+    const found = await loadLead(store, "local", b, same);
+    expect(found && "lead" in found && found.lead.index).toBe(same.index);
+    expect(found && "lead" in found && found.lead.badReviews).toEqual(lead.badReviews);
+  });
+
+  it("keeps a failed read to its own run, so another search tries again", async () => {
+    const api = createSampleApi();
+    const store = createMemoryStore();
+    const a = await findBusinesses({ api, business: "plumbers", city: "Austin, TX", settings: DEFAULT_SETTINGS });
+    await saveLead(store, "local", a, a.kept[0], { failed: true });
+    expect(await loadLead(store, "local", { ...a, id: "another-run" }, a.kept[0])).toBeNull();
   });
 });
 
@@ -138,7 +172,7 @@ describe("period stats", () => {
   it("sums the market line and orders the complaint chips by mentions", async () => {
     const result = await run("plumbers", "Austin, TX");
     const ranked = rankForPeriod(result.leads, type, now, 12);
-    const market = marketStats(ranked, type);
+    const market = marketStats(ranked, type, new Set(["austin"]));
     expect(market.reviews).toBe(ranked.reduce((n, r) => n + r.stats.total, 0));
     expect(market.themes.map((t) => t.count)).toEqual([...market.themes.map((t) => t.count)].sort((a, b) => b - a));
     expect(market.themes.every((t) => t.share > 0 && t.share <= 1)).toBe(true);
@@ -170,7 +204,16 @@ describe("quotes", () => {
     const reviews = [review("Hidden fees again."), { ...review("Overcharged."), id: "r2" }, { ...review("Late."), id: "r3" }];
     reviews[0] = { ...reviews[0], id: "r1" };
     const labels = { r1: ["Price"], r2: ["Price"], r3: ["Late"] };
-    expect(quotesForTheme(reviews, labels, {}, "Price")).toEqual(["Hidden fees again.", "Overcharged."]);
+    expect(quotesForTheme(reviews, labels, {}, "Price", new Set())).toEqual(["Hidden fees again.", "Overcharged."]);
+  });
+
+  it("skips a bad-review quote that names someone", () => {
+    const reviews = [
+      { ...review("Mike was two hours late and never called."), id: "r1" },
+      { ...review("The tech was two hours late."), id: "r2" },
+    ];
+    const labels = { r1: ["Late"], r2: ["Late"] };
+    expect(quotesForTheme(reviews, labels, {}, "Late", new Set())).toEqual(["The tech was two hours late."]);
   });
 
   it("never shows the same quote twice", () => {
@@ -180,6 +223,95 @@ describe("quotes", () => {
       { ...review("Could not book."), id: "r3" },
     ];
     const labels = { r1: ["Booking"], r2: ["Booking"], r3: ["Booking"] };
-    expect(quotesForTheme(reviews, labels, {}, "Booking")).toEqual(["Booking kept failing.", "Could not book."]);
+    expect(quotesForTheme(reviews, labels, {}, "Booking", new Set())).toEqual(["Booking kept failing.", "Could not book."]);
+  });
+});
+
+describe("praise", () => {
+  const good = (id: string, text: string, isoDate = "2026-11-20T10:00:00Z", rating = 5): Review => ({ id, rating, isoDate, text, textEnglish: null, language: "en", ownerReplied: false });
+
+  it("tags good reviews of 8 or more words and skips short ones", () => {
+    const { tags } = readPraise(
+      [good("a", "They showed up right on time and the price was fair."), good("b", "Great service, would use again."), good("c", "Bad.", undefined, 1)],
+      ["Northside Pipe Co", "Austin, TX"],
+    );
+    expect(tags.get("a")).toBe("ontime,price");
+    expect(tags.has("b")).toBe(false);
+    expect(tags.has("c")).toBe(false);
+  });
+
+  it("never quotes a sentence that names someone, but allows the business and city names", () => {
+    const allowed = new Set(["northside", "austin"]);
+    expect(namesSomeone("Mike was on time and very polite to us.", allowed)).toBe(true);
+    expect(namesSomeone("He was on time and very polite to us.", allowed)).toBe(false);
+    expect(namesSomeone("Service was fast and the price was fair.", allowed)).toBe(false);
+    expect(namesSomeone("…Alex) did a great job on the pipes.", allowed)).toBe(true);
+    expect(namesSomeone("Andrew from the office did an excellent job.", allowed)).toBe(true);
+    expect(namesSomeone("Jason O was super responsive in an emergency.", allowed)).toBe(true);
+    expect(namesSomeone("Peter was on time and fixed it.", allowed)).toBe(true);
+    expect(namesSomeone("Kelly was on time and fixed it.", allowed)).toBe(true);
+    expect(namesSomeone("Booking kept failing on their site.", allowed)).toBe(false);
+    expect(namesSomeone("Our tech Mike was on time and very polite.", allowed)).toBe(true);
+    expect(namesSomeone("Best plumber in Austin, and Northside was on time.", allowed)).toBe(false);
+    expect(namesSomeone("On time on a Saturday, and I was impressed.", allowed)).toBe(false);
+  });
+
+  it("counts praise for the period and picks the newest quote in it", async () => {
+    const result = await run("plumbers", "Austin, TX");
+    const type = businessTypeFor("plumbers").type;
+    const lead = result.leads.find((l) => leadStats(l, type, new Date(), 24).praise.read > 0)!;
+    const s = leadStats(lead, type, new Date(), 24);
+    expect(s.praise.themes.map((t) => t.count)).toEqual([...s.praise.themes.map((t) => t.count)].sort((a, b) => b - a));
+    expect(s.praise.themes.every((t) => t.count <= s.praise.read && t.share > 0)).toBe(true);
+    expect(s.praise.themes.some((t) => t.quote)).toBe(true);
+    expect(JSON.stringify(lead)).not.toContain("would use again");
+  });
+});
+
+describe("owners", () => {
+  it("never shows one owner's search or businesses to another", async () => {
+    const api = createSampleApi();
+    const store = createMemoryStore();
+    const search = await findBusinesses({ api, business: "plumbers", city: "Austin, TX", settings: DEFAULT_SETTINGS });
+    const lead = await pullLead({ api, search, kept: search.kept[0], settings: DEFAULT_SETTINGS, classify: keywordClassifier });
+    await saveSearch(store, "visitor-a", search);
+    await saveLead(store, "visitor-a", search, search.kept[0], { lead });
+
+    expect(await loadSearchResult(store, "visitor-a", "plumbers", "Austin, TX")).not.toBeNull();
+    expect(await loadSearchResult(store, "visitor-b", "plumbers", "Austin, TX")).toBeNull();
+    const other = { ...search, id: "visitor-b-run" };
+    expect(await loadLead(store, "visitor-b", other, search.kept[0])).toBeNull();
+  });
+
+  it("reads every business again after Refresh, never another search's copy", async () => {
+    const api = createSampleApi();
+    const store = createMemoryStore();
+    const search = await findBusinesses({ api, business: "plumbers", city: "Austin, TX", settings: DEFAULT_SETTINGS });
+    const lead = await pullLead({ api, search, kept: search.kept[0], settings: DEFAULT_SETTINGS, classify: keywordClassifier });
+    await saveLead(store, "local", search, search.kept[0], { lead });
+    const refreshed = { ...search, id: "refreshed-run", fresh: true };
+    expect(await loadLead(store, "local", refreshed, search.kept[0])).toBeNull();
+    expect(await loadLead(store, "local", { ...refreshed, fresh: false }, search.kept[0])).not.toBeNull();
+  });
+
+  it("removes a deleted search and its businesses once Undo has run out", async () => {
+    const api = createSampleApi();
+    const store = createMemoryStore();
+    const search = await findBusinesses({ api, business: "plumbers", city: "Austin, TX", settings: DEFAULT_SETTINGS });
+    await saveSearch(store, "local", search);
+    await saveLead(store, "local", search, search.kept[0], { failed: true });
+    const deleted = deleteEntry(addEntry([], { business: "plumbers", city: "Austin, TX", createdAt: search.createdAt }), search, new Date("2026-11-25T10:00:00Z"));
+
+    await saveEntries(store, "local", deleted, new Date("2026-11-25T10:00:30Z"));
+    expect(await loadSavedSearch(store, "local", "plumbers", "Austin, TX")).not.toBeNull();
+    await saveEntries(store, "local", deleted, new Date("2026-11-25T10:05:00Z"));
+    expect(await loadSavedSearch(store, "local", "plumbers", "Austin, TX")).toBeNull();
+    expect(await store.get(leadKey(search.id, search.kept[0].index))).toBeNull();
+    expect(await loadEntries(store, "local")).toEqual([]);
+  });
+
+  it("keeps a self-hosted search until deleted, and a demo visitor's for a day", () => {
+    expect(keepFor({})).toEqual({});
+    expect(keepFor({ PUBLIC_DEMO: "true" })).toEqual({ ttlSeconds: 86400 });
   });
 });

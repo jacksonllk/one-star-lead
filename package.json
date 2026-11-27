@@ -10,7 +10,8 @@
     "lint": "eslint && node scripts/check-ui.mjs",
     "test": "vitest run",
     "typecheck": "next typegen && tsc --noEmit",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "places": "node scripts/places.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.12.0",

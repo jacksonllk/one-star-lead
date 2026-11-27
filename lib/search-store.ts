@@ -1,47 +1,261 @@
 /**
- * Saving and loading searches, shared by the search form's action and the route that reads one business
- * (app/api/pull/route.ts). The search and each business are saved under their own keys, so two businesses
- * that finish at once never overwrite each other.
+ * Saving and loading searches, shared by the server actions (app/actions.ts) and the route that reads one business
+ * (app/api/pull/route.ts). Everything is filed under its owner (lib/owner.ts). The search, each business and the
+ * sidebar list are saved under their own keys, so two businesses that finish at once never overwrite each other.
+ * How long things are kept: until deleted on a self-hosted copy, a day on a public demo (keepFor).
  */
 import { createScrapeApi, type ScrapeApi } from "./context";
+import { keepFor, SHARE_READS_SECONDS } from "./owner";
+import { dueForRemoval, parseEntries, type SearchEntry } from "./recent";
 import { createSampleApi, sampleDataOn } from "./sample-data";
-import { isCurrentSearch, isSavedLead, leadKey, searchKey, type LeadResult, type SavedLead, type SavedSearch, type SearchResult } from "./search";
+import {
+  businessKeys,
+  isCurrentSearch,
+  isSavedLead,
+  leadKey,
+  aliasKey,
+  sameResults,
+  searchKey,
+  searchKeys,
+  type KeptBusiness,
+  type LeadResult,
+  type SavedLead,
+  type SavedSearch,
+  type SearchResult,
+} from "./search";
 import type { Store } from "./store/types";
 
-/** Saved searches last a day, so a repeat visit shows the same list without new API calls. */
-export const SEARCH_TTL_SECONDS = 24 * 60 * 60;
-
 /** The API this copy calls: made-up sample data, or the server's own key. Null with the message to show when neither is set. */
-export function chooseScrapeApi(): { api: ScrapeApi; error: null } | { api: null; error: string } {
-  if (sampleDataOn()) return { api: createSampleApi(), error: null };
-  if (process.env.CONTEXT_DEV_API_KEY) return { api: createScrapeApi(process.env.CONTEXT_DEV_API_KEY), error: null };
+export function chooseScrapeApi():
+  { api: ScrapeApi; error: null } | { api: null; error: string } {
+  if (sampleDataOn())
+    return { api: createSampleApi({ realisticWait: true }), error: null };
+  if (process.env.CONTEXT_DEV_API_KEY)
+    return {
+      api: createScrapeApi(process.env.CONTEXT_DEV_API_KEY),
+      error: null,
+    };
   return {
     api: null,
-    error: "Add your context.dev key to .env as CONTEXT_DEV_API_KEY, or set SAMPLE_DATA=true to try made-up data.",
+    error:
+      "Add your context.dev key to .env as CONTEXT_DEV_API_KEY, or set SAMPLE_DATA=true to try made-up data.",
   };
 }
 
-/** The saved search for these words, or null when it has not run, has expired, or was saved by an older version. */
-export async function loadSavedSearch(store: Store, business: string, city: string): Promise<SavedSearch | null> {
-  const saved = await store.get<unknown>(searchKey(business, city));
-  return isCurrentSearch(saved) ? saved : null;
+/** The first value found under these keys, in order. */
+async function firstOf(store: Store, keys: string[]): Promise<unknown> {
+  for (const key of keys) {
+    const value = await store.get<unknown>(key);
+    if (value !== null) return value;
+  }
+  return null;
+}
+
+/** Saves a search for its owner. */
+export function saveSearch(
+  store: Store,
+  owner: string,
+  search: SavedSearch,
+): Promise<void> {
+  return store.set(
+    searchKey(owner, search.business, search.city),
+    search,
+    keepFor(),
+  );
+}
+
+/**
+ * The saved search for these words, or for another wording that found the same businesses. Null when it has not run,
+ * has expired, or was saved by an older version.
+ */
+export async function loadSavedSearch(
+  store: Store,
+  owner: string,
+  business: string,
+  city: string,
+): Promise<SavedSearch | null> {
+  const saved = await firstOf(store, searchKeys(owner, business, city));
+  if (isCurrentSearch(saved)) return saved;
+  const alias = await store.get<unknown>(aliasKey(owner, business, city));
+  if (!isWording(alias)) return null;
+  // One step only: an alias always points to a search saved under its own words.
+  const target = await firstOf(
+    store,
+    searchKeys(owner, alias.business, alias.city),
+  );
+  return isCurrentSearch(target) ? target : null;
+}
+
+type Wording = { business: string; city: string };
+const isWording = (v: unknown): v is Wording =>
+  typeof v === "object" &&
+  v !== null &&
+  typeof (v as Wording).business === "string" &&
+  typeof (v as Wording).city === "string";
+
+/**
+ * The owner's saved search that found mostly the same businesses as a new one (sameResults in lib/search.ts), or null.
+ * Only searches in the sidebar count, so a deleted search is never brought back this way.
+ */
+export async function findSameResults(
+  store: Store,
+  owner: string,
+  search: SavedSearch,
+  entries: SearchEntry[],
+): Promise<SavedSearch | null> {
+  for (const entry of entries) {
+    if (entry.deletedAt) continue;
+    const saved = await loadSavedSearch(
+      store,
+      owner,
+      entry.business,
+      entry.city,
+    );
+    if (saved && saved.id !== search.id && sameResults(saved, search))
+      return saved;
+  }
+  return null;
+}
+
+/** Points another wording at a saved search, so searching it again opens that search at no cost. */
+export function saveAlias(
+  store: Store,
+  owner: string,
+  wording: Wording,
+  target: SavedSearch,
+): Promise<void> {
+  return store.set(
+    aliasKey(owner, wording.business, wording.city),
+    { business: target.business, city: target.city },
+    keepFor(),
+  );
+}
+
+/** True when a search with these words is saved but in an older format, so it cannot be shown. */
+export async function isOutdatedSearch(
+  store: Store,
+  owner: string,
+  business: string,
+  city: string,
+): Promise<boolean> {
+  const saved = await firstOf(store, searchKeys(owner, business, city));
+  return saved !== null && !isCurrentSearch(saved);
+}
+
+/**
+ * One business of a search as saved: this run's own copy first, then the owner's copy from another search of the
+ * last 7 days (skipped after Refresh, which reads everything again). Null when it has not been read yet.
+ */
+export async function loadLead(
+  store: Store,
+  owner: string,
+  search: SavedSearch,
+  kept: KeptBusiness,
+): Promise<SavedLead | null> {
+  const own = await store.get<unknown>(leadKey(search.id, kept.index));
+  if (isSavedLead(own))
+    return "lead" in own
+      ? { lead: { ...own.lead, index: kept.index, business: kept.business } }
+      : own;
+  if (search.fresh) return null;
+  const shared = await firstOf(
+    store,
+    businessKeys(owner, search.typeId, kept.business.placeId),
+  );
+  if (isSavedLead(shared) && "lead" in shared)
+    return {
+      lead: { ...shared.lead, index: kept.index, business: kept.business },
+    };
+  return null;
 }
 
 /** The saved search with every business read so far. */
-export async function loadSearchResult(store: Store, business: string, city: string): Promise<SearchResult | null> {
-  const search = await loadSavedSearch(store, business, city);
+export async function loadSearchResult(
+  store: Store,
+  owner: string,
+  business: string,
+  city: string,
+): Promise<SearchResult | null> {
+  const search = await loadSavedSearch(store, owner, business, city);
   if (!search) return null;
-  const saved = await Promise.all(search.kept.map((k) => store.get<unknown>(leadKey(search.id, k.index))));
+  const saved = await Promise.all(
+    search.kept.map((k) => loadLead(store, owner, search, k)),
+  );
   const leads: LeadResult[] = [];
   const failed: number[] = [];
   saved.forEach((value, i) => {
-    if (!isSavedLead(value)) return;
+    if (!value) return;
     if ("lead" in value) leads.push(value.lead);
     else failed.push(search.kept[i].index);
   });
   return { ...search, leads, failed };
 }
 
-export function saveLead(store: Store, searchId: string, index: number, saved: SavedLead): Promise<void> {
-  return store.set(leadKey(searchId, index), saved, { ttlSeconds: SEARCH_TTL_SECONDS });
+/**
+ * Saves one business's read with its search, kept as long as the search. A successful read is also saved as the
+ * owner's copy for 7 days (a day on a demo), so their other searches that find the business reuse it.
+ */
+export async function saveLead(
+  store: Store,
+  owner: string,
+  search: SavedSearch,
+  kept: KeptBusiness,
+  saved: SavedLead,
+): Promise<void> {
+  await store.set(leadKey(search.id, kept.index), saved, keepFor());
+  if ("lead" in saved) {
+    const ttlSeconds = Math.min(
+      SHARE_READS_SECONDS,
+      keepFor().ttlSeconds ?? SHARE_READS_SECONDS,
+    );
+    await store.set(
+      businessKeys(owner, search.typeId, kept.business.placeId)[0],
+      saved,
+      { ttlSeconds },
+    );
+  }
+}
+
+/** Where an owner's sidebar list is saved. */
+const listKey = (owner: string) => `searches:${owner}`;
+
+export async function loadEntries(
+  store: Store,
+  owner: string,
+): Promise<SearchEntry[]> {
+  return parseEntries(await store.get<unknown>(listKey(owner)));
+}
+
+/**
+ * Saves an owner's sidebar list after a change. Searches deleted more than a minute ago are removed for good here,
+ * with their businesses, so Undo works for a minute and nothing deleted stays in the database after that.
+ */
+export async function saveEntries(
+  store: Store,
+  owner: string,
+  list: SearchEntry[],
+  now = new Date(),
+): Promise<void> {
+  const { keep, remove } = dueForRemoval(list, now);
+  await store.set(listKey(owner), keep, keepFor());
+  for (const entry of remove) await removeSearch(store, owner, entry);
+}
+
+/** Removes a search and its own copies of its businesses. The owner's 7-day copies expire on their own. */
+async function removeSearch(
+  store: Store,
+  owner: string,
+  entry: SearchEntry,
+): Promise<void> {
+  const search = await loadSavedSearch(
+    store,
+    owner,
+    entry.business,
+    entry.city,
+  );
+  if (search)
+    for (const k of search.kept)
+      await store.delete(leadKey(search.id, k.index));
+  for (const key of searchKeys(owner, entry.business, entry.city))
+    await store.delete(key);
 }

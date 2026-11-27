@@ -9,7 +9,7 @@ import { loadSearch } from "../../load";
 
 export default function ResultsPage({
   params,
-}: PageProps<"/s/[business]/[city]">) {
+}: PageProps<"/search/[business]/[city]">) {
   return (
     <Suspense fallback={<ResultsSkeleton />}>
       <Results params={params} />
@@ -46,13 +46,17 @@ async function Results({
 }: {
   params: Promise<{ business: string; city: string }>;
 }) {
-  const { business, city, result } = await loadSearch(params);
-  if (!result) return <NotSearchedYet business={business} city={city} />;
+  const { business, city, result, outdated, title } = await loadSearch(params);
+  if (!result)
+    return (
+      <NotSearchedYet business={business} city={city} outdated={outdated} />
+    );
 
   const settings = loadSettings();
   return (
     <SearchView
       result={result}
+      title={title ?? `${result.business} in ${result.city}`}
       type={businessTypeById(result.typeId)}
       nowIso={new Date().toISOString()}
       defaultPeriod={settings.recentMonths}
@@ -68,9 +72,11 @@ async function Results({
 function NotSearchedYet({
   business,
   city,
+  outdated,
 }: {
   business: string;
   city: string;
+  outdated: boolean;
 }) {
   return (
     <>
@@ -80,7 +86,9 @@ function NotSearchedYet({
           {business} in {city}
         </h1>
         <p className="text-body mt-3 text-copy">
-          This search has not run yet, or its saved results are out of date.
+          {outdated
+            ? "These results were saved by an older version of the app, so they can't be shown. Running the search again reads every business afresh."
+            : "This search hasn't run yet, or its saved results expired after a day."}
         </p>
         <div className="mt-6">
           <SearchForm business={business} city={city} label="Run search" />

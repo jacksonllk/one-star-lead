@@ -3,9 +3,13 @@ export function shortDate(iso: string): string {
   return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 }
 
-/** "today", "yesterday", "3 days ago", "2 weeks ago", "4 months ago": how long ago a date was. */
+/**
+ * "today", "yesterday", "3 days ago", "2 weeks ago", "4 months ago": how long ago a date was. Counts calendar days in
+ * UTC, like shortDate, so a search from yesterday afternoon reads "yesterday" even when under 24 hours have passed.
+ */
 export function ago(iso: string, now: Date): string {
-  const days = Math.floor((now.getTime() - new Date(iso).getTime()) / 86_400_000);
+  const day = (d: Date) => Math.floor(d.getTime() / 86_400_000);
+  const days = day(now) - day(new Date(iso));
   if (days <= 0) return "today";
   if (days === 1) return "yesterday";
   if (days < 14) return `${days} days ago`;

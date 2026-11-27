@@ -8,7 +8,7 @@ import { loadSearch } from "../../../load";
 
 export default function BusinessPage({
   params,
-}: PageProps<"/s/[business]/[city]/[n]">) {
+}: PageProps<"/search/[business]/[city]/[n]">) {
   return (
     <Suspense fallback={<BusinessSkeleton />}>
       <BusinessContent params={params} />
@@ -42,13 +42,14 @@ async function BusinessContent({
   params: Promise<{ business: string; city: string; n: string }>;
 }) {
   const { n } = await params;
-  const { result } = await loadSearch(params);
+  const { result, title } = await loadSearch(params);
   const index = Number(n);
   if (!result || !result.kept.some((k) => k.index === index)) notFound();
   const settings = loadSettings();
   return (
     <SearchView
       result={result}
+      title={title ?? `${result.business} in ${result.city}`}
       type={businessTypeById(result.typeId)}
       nowIso={new Date().toISOString()}
       defaultPeriod={settings.recentMonths}

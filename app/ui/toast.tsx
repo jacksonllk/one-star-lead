@@ -3,26 +3,42 @@
 import { useCallback, useEffect, useState } from "react";
 
 const TOAST_MS = 4000;
+/** A toast with an action, such as Undo, stays longer so there is time to press it. */
+const ACTION_MS = 6000;
 
-/** One short notice at a time. notify("Now watching Runloop.") shows it for 4 seconds. */
+export type ToastAction = { label: string; onClick: () => void };
+type ToastState = { id: number; text: string; action?: ToastAction } | null;
+
+/**
+ * One short notice at a time. notify("Now watching Runloop.") shows it for 4 seconds. With an action, such as
+ * notify("Search deleted.", { label: "Undo", onClick }), it shows a text button and stays for 6 seconds.
+ */
 export function useToast() {
-  const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
+  const [toast, setToast] = useState<ToastState>(null);
   const notify = useCallback(
-    (text: string) => setToast({ id: Date.now(), text }),
+    (text: string, action?: ToastAction) =>
+      setToast({ id: Date.now(), text, action }),
     [],
   );
+  const dismiss = useCallback(() => setToast(null), []);
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), TOAST_MS);
+    const timer = setTimeout(
+      () => setToast(null),
+      toast.action ? ACTION_MS : TOAST_MS,
+    );
     return () => clearTimeout(timer);
   }, [toast]);
-  return { toast, notify };
+  return { toast, notify, dismiss };
 }
 
 export function Toast({
   toast,
+  onDismiss,
 }: {
-  toast: { id: number; text: string } | null;
+  toast: ToastState;
+  /** Closes the toast after its action runs. */
+  onDismiss?: () => void;
 }) {
   if (!toast) return null;
   return (
@@ -45,6 +61,18 @@ export function Toast({
         <path d="M20 6 9 17l-5-5" />
       </svg>
       {toast.text}
+      {toast.action && (
+        <button
+          type="button"
+          onClick={() => {
+            toast.action!.onClick();
+            onDismiss?.();
+          }}
+          className="-my-1 ml-1 rounded-[6px] px-2 py-1 font-semibold text-white underline-offset-2 hover:bg-white/10"
+        >
+          {toast.action.label}
+        </button>
+      )}
     </div>
   );
 }

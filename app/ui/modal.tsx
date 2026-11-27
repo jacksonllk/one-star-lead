@@ -20,7 +20,8 @@ export function Modal({
   title: string;
   onClose: () => void;
   children: ReactNode;
-  footer?: ReactNode;
+  /** Buttons along the bottom. Pass a function to get `close`, so Cancel fades the modal out like the X does. */
+  footer?: ReactNode | ((close: () => void) => ReactNode);
   /** Max width in px. 480 by default. A search with two fields side by side needs 640. */
   width?: number;
 }) {
@@ -66,7 +67,7 @@ export function Modal({
         <div className="overflow-y-auto px-5 py-4">{children}</div>
         {footer && (
           <div className="flex justify-end gap-2 border-t border-rule bg-panel px-5 py-3">
-            {footer}
+            {typeof footer === "function" ? footer(close) : footer}
           </div>
         )}
       </div>

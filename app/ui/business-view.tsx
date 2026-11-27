@@ -5,9 +5,16 @@ import { useMemo, useState } from "react";
 import { websiteDomain } from "@/lib/filter";
 import { ago, percent, shortDate } from "@/lib/format";
 import { fillDrafts } from "@/lib/pitch";
+import { allowedNames } from "@/lib/names";
 import { quotesForTheme } from "@/lib/quotes";
 import type { SearchResult } from "@/lib/search";
-import { leadStats, periodLabel, rankForPeriod } from "@/lib/stats";
+import {
+  leadStats,
+  periodLabel,
+  praiseOfOthers,
+  rankForPeriod,
+  STANDS_OUT,
+} from "@/lib/stats";
 import type { BusinessType } from "@/lib/themes";
 import { PeriodSelect } from "./period-select";
 import { CopyButton } from "./copy-button";
@@ -21,12 +28,14 @@ import {
 import { TrendBadge } from "./trend-badge";
 import { PageBar } from "./nav";
 import { SoftLink } from "./soft-link";
-import { MixBar } from "./review-mix";
+import { MIX_COLORS, MixBar } from "./review-mix";
 import { button, card, chip, link, text } from "./styles";
 import { Toast, useToast } from "./toast";
 
 type Props = {
   result: SearchResult;
+  /** The search's name, for the top bar. */
+  title: string;
   type: BusinessType;
   index: number;
   nowIso: string;
@@ -42,6 +51,7 @@ type Props = {
  */
 export function BusinessView({
   result,
+  title,
   type,
   index,
   nowIso,
@@ -68,6 +78,30 @@ export function BusinessView({
   const listPath = pathname.slice(0, pathname.lastIndexOf("/"));
   const b = lead.business;
   const total = stats.badWithText.length;
+  // Each praise next to the other businesses in the search: the ones that stand out go first.
+  const praise = useMemo(() => {
+    const others = praiseOfOthers(result.leads, index, now, period);
+    return {
+      others,
+      rows: stats.praise.themes
+        .map((t) => {
+          const theirs = others.share(t.id);
+          const standsOut =
+            theirs !== null &&
+            t.count >= STANDS_OUT.minCount &&
+            t.share - theirs >= STANDS_OUT.points;
+          return { ...t, theirs, standsOut };
+        })
+        .sort(
+          (a, b) =>
+            Number(b.standsOut) - Number(a.standsOut) || b.count - a.count,
+        ),
+    };
+  }, [result.leads, index, now, period, stats]);
+  const allowed = useMemo(
+    () => allowedNames([lead.business.name, result.city]),
+    [lead, result.city],
+  );
 
   // Every pitch theme at least one bad review mentions, most mentions first. The chosen complaint, when there is one, comes first.
   const options = useMemo(() => {
@@ -95,7 +129,7 @@ export function BusinessView({
       <PageBar
         crumbs={[
           {
-            label: `${capitalize(result.business)} in ${result.city}`,
+            label: title,
             href: `${listPath}${query}`,
             soft: true,
           },
@@ -226,6 +260,7 @@ export function BusinessView({
                         lead.labels,
                         lead.evidence,
                         t.name,
+                        allowed,
                         1,
                       );
                       return (
@@ -262,6 +297,68 @@ export function BusinessView({
                         </li>
                       );
                     })}
+                </ul>
+              )}
+            </section>
+
+            <section className={card}>
+              <div className="px-5 pt-4 pb-1">
+                <h2 className={text.card}>What customers like</h2>
+                <p className={`${text.meta} mt-0.5`}>
+                  {stats.praise.read === 0
+                    ? `No good reviews long enough to read in the last ${label}.`
+                    : `${stats.praise.read} good ${stats.praise.read === 1 ? "review" : "reviews"} with 8 or more words, last ${label}.`}
+                </p>
+              </div>
+              {praise.rows.length > 0 && (
+                <ul className="px-5 pb-2">
+                  {praise.rows.map((t) => (
+                    <li
+                      key={t.id}
+                      className="border-b border-rule py-3 last:border-b-0"
+                    >
+                      <div className="grid grid-cols-[minmax(0,1fr)_minmax(5.5rem,10rem)] items-center gap-4">
+                        <span className="min-w-0">
+                          <span className="text-body flex items-baseline gap-2 font-semibold text-ink">
+                            <span className="truncate">{t.short}</span>
+                            {t.standsOut && (
+                              <span className="text-small shrink-0 text-[#0f7a57]">
+                                Stands out
+                              </span>
+                            )}
+                          </span>
+                          {t.theirs !== null && (
+                            <span
+                              className={`${text.meta} figures block truncate`}
+                            >
+                              {percent(t.share)} here, {percent(t.theirs)} for
+                              the other {praise.others.businesses}
+                            </span>
+                          )}
+                        </span>
+                        <span className="flex items-center gap-3">
+                          <span className="h-1.5 flex-1 rounded-full bg-rule">
+                            <span
+                              className="block h-full rounded-full"
+                              style={{
+                                width: `${Math.round(t.share * 100)}%`,
+                                background: MIX_COLORS.good,
+                              }}
+                            />
+                          </span>
+                          <span className="figures text-small w-14 shrink-0 text-right whitespace-nowrap text-muted">
+                            <b className={text.strong}>{t.count}</b> of{" "}
+                            {stats.praise.read}
+                          </span>
+                        </span>
+                      </div>
+                      {t.quote && (
+                        <p className={`${text.meta} mt-1 line-clamp-2`}>
+                          “{t.quote}”
+                        </p>
+                      )}
+                    </li>
+                  ))}
                 </ul>
               )}
             </section>
@@ -439,4 +536,3 @@ function Draft({
   );
 }
 
-const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

@@ -36,6 +36,8 @@ export const button = {
   /** In toolbars and top bars: 32px. */
   primarySm: `${primary} text-body h-8 px-3`,
   secondarySm: `${secondary} text-body h-8 px-2.5`,
+  /** A destructive action, such as Delete in a confirm box: 36px. */
+  danger: `${base} bg-[#b42318] font-semibold text-white hover:bg-[#912018] text-body h-9 px-3.5`,
   /** The search row only: 44px. */
   primaryLarge: `${primary} text-body h-11 px-5`,
   /** A small action under or beside the thing it acts on, such as Copy. */

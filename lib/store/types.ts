@@ -8,6 +8,11 @@ export interface Store {
   get<T>(key: string): Promise<T | null>;
   /** Saves the value. With ttlSeconds, it expires after that many seconds. */
   set<T>(key: string, value: T, options?: { ttlSeconds?: number }): Promise<void>;
+  /**
+   * Saves the value only when the key is missing or expired, in one step, and says whether it did. Two servers
+   * calling it at once for the same key never both get true.
+   */
+  setIfAbsent<T>(key: string, value: T, options: { ttlSeconds: number }): Promise<boolean>;
   /** Removes the key. A missing key is not an error. */
   delete(key: string): Promise<void>;
 }

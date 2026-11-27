@@ -60,6 +60,18 @@ export function createFileStore(path: string): Store {
         }
       });
     },
+    async setIfAbsent(key, value, options) {
+      const entry: Entry = { value: JSON.parse(JSON.stringify(value)), expiresAt: expiresAt(Date.now(), options.ttlSeconds) };
+      let wrote = false;
+      // Inside the write queue, so the check and the write happen with no other write between them.
+      await update((data) => {
+        const current = data[prefixed(key)];
+        if (current && (current.expiresAt === null || current.expiresAt > Date.now())) return;
+        data[prefixed(key)] = entry;
+        wrote = true;
+      });
+      return wrote;
+    },
     async delete(key) {
       return update((data) => {
         delete data[prefixed(key)];

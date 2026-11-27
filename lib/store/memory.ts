@@ -22,6 +22,12 @@ export function createMemoryStore(): Store {
         expiresAt: expiresAt(Date.now(), options?.ttlSeconds),
       });
     },
+    async setIfAbsent(key, value, options) {
+      const entry = entries.get(prefixed(key));
+      if (entry && (entry.expiresAt === null || entry.expiresAt > Date.now())) return false;
+      entries.set(prefixed(key), { json: JSON.stringify(value), expiresAt: expiresAt(Date.now(), options.ttlSeconds) });
+      return true;
+    },
     async delete(key) {
       entries.delete(prefixed(key));
     },

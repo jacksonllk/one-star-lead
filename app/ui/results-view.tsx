@@ -1,10 +1,12 @@
 "use client";
 
-import { usePathname, useSearchParams } from "next/navigation";
-import { useMemo } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useMemo, useState } from "react";
+import { refreshSearch } from "@/app/actions";
 import { ago, percent, shortDate } from "@/lib/format";
 import { pitchTheme } from "@/lib/pitch";
-import { quoteFor, quotesForTheme } from "@/lib/quotes";
+import { allowedNames } from "@/lib/names";
+import { quotesForTheme } from "@/lib/quotes";
 import type { SearchResult } from "@/lib/search";
 import {
   complaintCount,
@@ -21,12 +23,13 @@ import type { BusinessType } from "@/lib/themes";
 import type { Business, SkipReason } from "@/lib/types";
 import { HoverCard } from "./hover-card";
 import { InfoTip } from "./info-tip";
+import { LocalTime } from "./local-time";
 import { PageBar } from "./nav";
 import { SoftLink } from "./soft-link";
 import { TrendBadge } from "./trend-badge";
 import { PeriodSelect } from "./period-select";
 import { MIX_COLORS, MixBar } from "./review-mix";
-import { card, chip, hover, text } from "./styles";
+import { card, chip, hover, link, text } from "./styles";
 
 type Props = {
   result: SearchResult;
@@ -38,6 +41,10 @@ type Props = {
   sample: boolean;
   minReviews: number;
   maxReviews: number;
+  /** Indexes of the businesses being read right now. Other unread ones wait their turn. */
+  reading: number[];
+  /** The search's name, for the top bar. */
+  title: string;
 };
 
 /**
@@ -99,6 +106,8 @@ export function ResultsView({
   sample,
   minReviews,
   maxReviews,
+  reading,
+  title,
 }: Props) {
   const now = useMemo(() => new Date(nowIso), [nowIso]);
   const {
@@ -107,11 +116,24 @@ export function ResultsView({
     set,
     query,
   } = useListParams(defaultPeriod);
+  // Set by the search form when a new wording found the businesses of this saved search.
+  const sameAs = useSearchParams().get("same");
   const allRanked = useMemo(
     () => rankForPeriod(result.leads, type, now, period),
     [result, type, now, period],
   );
-  const market = useMemo(() => marketStats(allRanked, type), [allRanked, type]);
+  const market = useMemo(
+    () =>
+      marketStats(
+        allRanked,
+        type,
+        allowedNames([
+          result.city,
+          ...result.leads.map((l) => l.business.name),
+        ]),
+      ),
+    [allRanked, type, result],
+  );
   // A complaint from an old link that this period no longer has is ignored.
   const complaint =
     rawComplaint && market.themes.some((t) => t.id === rawComplaint)
@@ -129,8 +151,14 @@ export function ResultsView({
   const label = periodLabel(period);
   const top = market.themes[0];
   const notShown = result.skipped.length + result.failed.length;
-  // Businesses whose reviews are still being read. They join the ranked list as they arrive.
-  const pending = pendingBusinesses(result);
+  // Businesses whose reviews are still being read. They join the ranked list as they arrive. The ones being read
+  // now come first, then the rest in the order they will be read (fewest reviews first).
+  const pending = pendingBusinesses(result).sort(
+    (a, b) =>
+      Number(reading.includes(b.index)) - Number(reading.includes(a.index)) ||
+      a.business.reviewCount - b.business.reviewCount,
+  );
+  const done = result.kept.length - pending.length;
   const firstRead = pending.length > 0 && result.leads.length === 0;
   const skipCounts = new Map<SkipReason, number>();
   for (const s of result.skipped)
@@ -138,9 +166,7 @@ export function ResultsView({
 
   return (
     <>
-      <PageBar
-        crumbs={[{ label: `${capitalize(result.business)} in ${result.city}` }]}
-      />
+      <PageBar crumbs={[{ label: title }]} />
       <div className="mx-auto w-full max-w-[1200px] px-(--gutter) pt-3 pb-10">
         <header>
           <h1 className={text.title}>
@@ -181,7 +207,7 @@ export function ResultsView({
           >
             <span aria-live="polite">
               {pending.length > 0
-                ? `Reading reviews: ${result.kept.length - pending.length} of ${result.kept.length} businesses`
+                ? `Reading reviews: ${done} of ${result.kept.length} businesses`
                 : `${result.leads.length} businesses shown`}
               {notShown > 0 && `, ${notShown} not shown`}
             </span>
@@ -201,7 +227,7 @@ export function ResultsView({
               </InfoTip>
             )}
             <span aria-hidden>·</span>
-            <span>Searched {shortDate(result.createdAt)}</span>
+            <RefreshLine result={result} />
             {sample && (
               <>
                 <span aria-hidden>·</span>
@@ -209,6 +235,27 @@ export function ResultsView({
               </>
             )}
           </p>
+          {sameAs && (
+            <p className="text-small mt-1 text-muted">
+              &ldquo;{sameAs}&rdquo; found the same businesses as this search,
+              so your saved results opened.
+            </p>
+          )}
+          {pending.length > 0 && (
+            <div
+              role="progressbar"
+              aria-label="Businesses read"
+              aria-valuemin={0}
+              aria-valuemax={result.kept.length}
+              aria-valuenow={done}
+              className="mt-2 h-1 w-full max-w-64 overflow-hidden rounded-full bg-rule"
+            >
+              <div
+                className="h-full rounded-full bg-ink transition-[width] duration-500"
+                style={{ width: `${(done / result.kept.length) * 100}%` }}
+              />
+            </div>
+          )}
           {!result.listed && (
             <p className={`${text.meta} mt-1`}>
               “{result.business}” has no complaint list of its own yet, so
@@ -246,24 +293,7 @@ export function ResultsView({
                       <p>
                         In {percent(t.share)} of bad reviews, last {label}.
                       </p>
-                      {t.example && (
-                        <p className="text-muted">
-                          “
-                          {quoteFor(
-                            {
-                              id: "",
-                              rating: 1,
-                              isoDate: null,
-                              text: t.example.text,
-                              textEnglish: null,
-                              language: null,
-                              ownerReplied: false,
-                            },
-                            t.example.matched,
-                          )}
-                          ”
-                        </p>
-                      )}
+                      {t.example && <p className="text-muted">“{t.example}”</p>}
                     </DetailCard>
                   }
                 >
@@ -340,10 +370,16 @@ export function ResultsView({
                     now={now}
                     complaint={chosen}
                     reviewsPulled={reviewsPulled}
+                    city={result.city}
                   />
                 ))}
                 {pending.map((k) => (
-                  <PendingRow key={k.index} business={k.business} />
+                  <PendingRow
+                    key={k.index}
+                    business={k.business}
+                    active={reading.includes(k.index)}
+                    reviews={Math.min(k.business.reviewCount, reviewsPulled)}
+                  />
                 ))}
               </ol>
             </>
@@ -354,13 +390,63 @@ export function ResultsView({
   );
 }
 
-/** A business whose reviews are still being read: its name, and a placeholder where its numbers will be. */
-function PendingRow({ business: b }: { business: Business }) {
-  const meta = (
-    <span className={`${text.meta} figures block truncate`}>
-      {b.rating !== null && `${b.rating.toFixed(1)}★ · `}
-      {b.reviewCount.toLocaleString("en-US")} Google reviews
+/**
+ * When the search ran, and Refresh: a new business list and every business read again with fresh reviews. It costs
+ * credits, so it runs only when pressed. The name and pin stay.
+ */
+function RefreshLine({ result }: { result: SearchResult }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span>
+        Searched <LocalTime iso={result.createdAt} />
+      </span>
+      <span aria-hidden>·</span>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          setError(null);
+          const answer = await refreshSearch(result.business, result.city);
+          if (answer.error) setError(answer.error);
+          else router.refresh();
+          setBusy(false);
+        }}
+        className={`${link} inline-flex items-center gap-1 disabled:cursor-default disabled:no-underline`}
+      >
+        {busy && <span className="ui-spinner" aria-hidden />}
+        {busy ? "Refreshing…" : "Refresh"}
+      </button>
+      {error && <span className="text-warn">{error}</span>}
     </span>
+  );
+}
+
+/**
+ * A business whose reviews are not read yet. The 2 being read now show a spinner and how many reviews they are reading,
+ * so a slow busy business explains itself. The rest say they are in line. The progress bar above counts businesses.
+ */
+function PendingRow({
+  business: b,
+  active,
+  reviews,
+}: {
+  business: Business;
+  active: boolean;
+  reviews: number;
+}) {
+  const status = active ? (
+    <span className="flex min-w-0 items-center gap-2 text-copy">
+      <span className="ui-spinner shrink-0" aria-hidden />
+      <span className="truncate">
+        Reading {reviews.toLocaleString("en-US")} reviews…
+      </span>
+    </span>
+  ) : (
+    <span className="truncate text-muted">In line</span>
   );
   return (
     <li className="border-b border-rule px-4 last:border-b-0" aria-busy="true">
@@ -372,13 +458,14 @@ function PendingRow({ business: b }: { business: Business }) {
           <span className="text-body block truncate font-semibold text-copy">
             {b.name}
           </span>
-          {meta}
+          <span className={`${text.meta} figures block truncate`}>
+            {b.rating !== null && `${b.rating.toFixed(1)}★ · `}
+            {b.reviewCount.toLocaleString("en-US")} Google reviews
+          </span>
         </span>
-        <span className="hidden @3xl:block">
-          <span className="ui-skeleton block h-3 w-16" />
-        </span>
-        <span className={`${text.meta} truncate`}>Reading reviews…</span>
-        <span className="ui-skeleton block h-3 w-28" />
+        <span className="hidden @3xl:block" />
+        <span className="text-small min-w-0">{status}</span>
+        <span />
         <span className="hidden @4xl:block" />
         <span />
       </div>
@@ -386,7 +473,7 @@ function PendingRow({ business: b }: { business: Business }) {
         <span className="text-body block truncate font-semibold text-copy">
           {b.name}
         </span>
-        <span className={`${text.meta} mt-1 block`}>Reading reviews…</span>
+        <span className="text-small mt-1 block">{status}</span>
       </div>
     </li>
   );
@@ -556,6 +643,7 @@ function Row({
   now,
   complaint,
   reviewsPulled,
+  city,
 }: {
   position: number;
   ranked: RankedLead;
@@ -565,13 +653,20 @@ function Row({
   now: Date;
   complaint: { id: string; name: string; short: string } | null;
   reviewsPulled: number;
+  city: string;
 }) {
   const { lead, stats } = ranked;
   const b = lead.business;
   const top = topFor(stats, type, complaint);
   const withText = stats.badWithText.length;
   const quotes = top
-    ? quotesForTheme(stats.badWithText, lead.labels, lead.evidence, top.name)
+    ? quotesForTheme(
+        stats.badWithText,
+        lead.labels,
+        lead.evidence,
+        top.name,
+        allowedNames([b.name, city]),
+      )
     : [];
   const hasTop = stats.enough && top !== null && top.count > 0;
   const complaintText = !stats.enough

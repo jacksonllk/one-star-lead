@@ -11,6 +11,8 @@ import { APIError } from "context.dev";
 import type { Classifier } from "./classifier";
 import { pullNewestReviews, searchBusinesses, type ScrapeApi } from "./context";
 import { filterBusinesses, isBad, prepareReviews } from "./filter";
+import { readPraise, type PraiseQuote } from "./praise";
+import { businessWords, cityWords } from "./search-words";
 import type { Evidence } from "./keywords";
 import type { Labels } from "./pitch";
 import { retryAfterSeconds, RetryLater, runQueue } from "./queue";
@@ -24,8 +26,10 @@ export type LeadResult = {
   business: Business;
   /** Bad reviews (1 or 2 stars) from the last 2 years, newest first, with their text. */
   badReviews: Review[];
-  /** Every other review from the last 2 years, newest first: day and stars only. */
+  /** Every other review from the last 2 years, newest first: day, stars and what it praises. */
   otherRatings: RatingOnly[];
+  /** A few quotes per praise id, newest first, naming no one (lib/praise.ts). */
+  praiseQuotes: Record<string, PraiseQuote[]>;
   /** The oldest review pulled, when the pull hit its limit and older reviews exist. Null when every review was read. */
   coverageStart: string | null;
   labels: Labels;
@@ -37,8 +41,9 @@ export type LeadResult = {
  * as out of date, and its page offers to run the search again instead of reading fields that are not there.
  * 2 (24 Nov): each business keeps its newest reviews for the period stats.
  * 3 (25 Nov): businesses arrive one at a time and are saved separately. Only bad reviews keep their fields.
+ * 4 (25 Nov): good reviews carry their praise, and each business keeps a few praise quotes.
  */
-export const RESULT_VERSION = 3;
+export const RESULT_VERSION = 4;
 
 /** One business that passed the filter. Its reviews have not been read yet. */
 export type KeptBusiness = { index: number; business: Business };
@@ -56,6 +61,8 @@ export type SavedSearch = {
   /** False when the search matched no listed business type and the general themes were used. */
   listed: boolean;
   createdAt: string;
+  /** Set by Refresh: every business is read again, never taken from another search's copy. */
+  fresh?: boolean;
   /** Every business that passed the filter, in Google's order. */
   kept: KeptBusiness[];
   skipped: Skipped[];
@@ -74,25 +81,93 @@ export type SearchResult = SavedSearch & {
 /** True for a saved search this version of the app can read. Anything else counts as out of date. */
 export function isCurrentSearch(value: unknown): value is SavedSearch {
   const r = value as Partial<SavedSearch> | null;
-  return !!r && r.version === RESULT_VERSION && typeof r.id === "string" && Array.isArray(r.kept);
+  return (
+    !!r &&
+    r.version === RESULT_VERSION &&
+    typeof r.id === "string" &&
+    Array.isArray(r.kept)
+  );
 }
 
 /** True for one business's saved step. */
 export function isSavedLead(value: unknown): value is SavedLead {
   const v = value as { lead?: Partial<LeadResult>; failed?: unknown } | null;
-  return !!v && (v.failed === true || (Array.isArray(v.lead?.badReviews) && Array.isArray(v.lead?.otherRatings)));
+  return (
+    !!v &&
+    (v.failed === true ||
+      (Array.isArray(v.lead?.badReviews) &&
+        Array.isArray(v.lead?.otherRatings) &&
+        !!v.lead?.praiseQuotes))
+  );
 }
 
-const clean = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
-
-/** The store key for a search, so the same words in any case or spacing find the same saved result. */
-export function searchKey(business: string, city: string): string {
-  return `search:${clean(business)}|${clean(city)}`;
+/**
+ * The store keys for one owner's search. Words that mean the same search find the same saved result: case, spacing,
+ * punctuation, singular or plural, and a US state's name or code. "Austin" and "Austin, TX" stay different searches.
+ */
+export function searchKeys(
+  owner: string,
+  business: string,
+  city: string,
+): string[] {
+  return [`search:${owner}:${businessWords(business)}|${cityWords(city)}`];
 }
 
-/** The store key for one business of one run of a search. */
+/** Where a search is saved. */
+export function searchKey(
+  owner: string,
+  business: string,
+  city: string,
+): string {
+  return searchKeys(owner, business, city)[0];
+}
+
+/**
+ * The store key for one owner's copy of a business's reviews, by Google place ID and business type (the type decides
+ * its complaint list). Another search by the same owner reuses it, whatever its wording.
+ */
+export function businessKeys(
+  owner: string,
+  typeId: string,
+  placeId: string,
+): string[] {
+  return [`lead:${owner}:${typeId}:${placeId}`];
+}
+
+/** The store key for one business of one run of a search: its reviews or its failed read, kept with the search. */
 export function leadKey(searchId: string, index: number): string {
   return `lead:${searchId}:${index}`;
+}
+
+/**
+ * Where another wording of a saved search points to it, such as "Austin" to "Austin, TX" when both found the same
+ * businesses. Searching that wording again then opens the saved search at no cost.
+ */
+export function aliasKey(
+  owner: string,
+  business: string,
+  city: string,
+): string {
+  return `alias:${owner}:${businessWords(business)}|${cityWords(city)}`;
+}
+
+/** Share of businesses two searches must have in common to count as one search: 15 of 20. */
+export const SAME_RESULTS_SHARE = 0.75;
+
+/**
+ * True when two searches found mostly the same businesses, by Google place ID, for the same kind of business.
+ * "Plumbers in Austin" and "plumbers in Austin, TX" found 17 of the same 20 (25 Nov), so they are one search.
+ */
+export function sameResults(a: SavedSearch, b: SavedSearch): boolean {
+  if (a.typeId !== b.typeId) return false;
+  // Unlisted kinds share the general themes, so their words must match too: "tattoo" is not "barber".
+  if (!a.listed && businessWords(a.business) !== businessWords(b.business))
+    return false;
+  const fewer = Math.min(a.kept.length, b.kept.length);
+  if (fewer === 0) return false;
+  const ids = new Set(a.kept.map((k) => k.business.placeId));
+  const common = b.kept.filter((k) => ids.has(k.business.placeId)).length;
+  return common >= Math.ceil(fewer * SAME_RESULTS_SHARE);
 }
 
 /** A 429 from context.dev becomes a RetryLater, so the queue waits for the time it asks. */
@@ -101,14 +176,19 @@ async function withRateLimit<T>(call: () => Promise<T>): Promise<T> {
     return await call();
   } catch (error) {
     if (error instanceof APIError && error.status === 429) {
-      throw new RetryLater(retryAfterSeconds(error.headers?.get("retry-after")));
+      throw new RetryLater(
+        retryAfterSeconds(error.headers?.get("retry-after")),
+      );
     }
     throw error;
   }
 }
 
 /** Wraps the API so every response's reported credit use is added up. The total goes to the server log only. */
-function countingCredits(api: ScrapeApi): { api: ScrapeApi; total: () => number } {
+function countingCredits(api: ScrapeApi): {
+  api: ScrapeApi;
+  total: () => number;
+} {
   let credits = 0;
   return {
     api: {
@@ -135,9 +215,13 @@ export async function findBusinesses(options: {
   const { type, listed } = businessTypeFor(business);
   const counter = countingCredits(options.api);
 
-  const found = await withRateLimit(() => searchBusinesses(counter.api, business, city));
+  const found = await withRateLimit(() =>
+    searchBusinesses(counter.api, business, city),
+  );
   const { kept, skipped } = filterBusinesses(found, settings);
-  console.info(`[one-star-lead] search "${business} in ${city}": ${counter.total()} credits for the business list, as reported by context.dev`);
+  console.info(
+    `[one-star-lead] search "${business} in ${city}": ${counter.total()} credits for the business list, as reported by context.dev`,
+  );
 
   return {
     version: RESULT_VERSION,
@@ -154,13 +238,26 @@ export async function findBusinesses(options: {
   };
 }
 
-/** Splits a business's recent reviews: bad ones keep every field, the rest keep only their day and stars. */
-export function splitReviews(reviews: Review[]): { badReviews: Review[]; otherRatings: RatingOnly[] } {
+/**
+ * Splits a business's recent reviews: bad ones keep every field, the rest keep their day and stars, plus their praise
+ * from `praise` (lib/praise.ts) when they were long enough to read.
+ */
+export function splitReviews(
+  reviews: Review[],
+  praise = new Map<string, string>(),
+): { badReviews: Review[]; otherRatings: RatingOnly[] } {
   const badReviews: Review[] = [];
   const otherRatings: RatingOnly[] = [];
   for (const r of reviews) {
     if (isBad(r)) badReviews.push(r);
-    else if (r.rating !== null && r.isoDate !== null) otherRatings.push([r.isoDate.slice(0, 10), r.rating]);
+    else if (r.rating !== null && r.isoDate !== null) {
+      const tags = praise.get(r.id);
+      otherRatings.push(
+        tags === undefined
+          ? [r.isoDate.slice(0, 10), r.rating]
+          : [r.isoDate.slice(0, 10), r.rating, tags],
+      );
+    }
   }
   return { badReviews, otherRatings };
 }
@@ -179,19 +276,41 @@ export async function pullLead(options: {
   const type = businessTypeById(search.typeId);
   const counter = countingCredits(options.api);
 
-  const raw = await withRateLimit(() => pullNewestReviews(counter.api, kept.business, settings.reviewsPulled));
-  const { badReviews, otherRatings } = splitReviews(prepareReviews(raw, now, settings));
+  const raw = await withRateLimit(() =>
+    pullNewestReviews(counter.api, kept.business, settings.reviewsPulled),
+  );
+  // Praise is read from the full text before prepareReviews drops the text of good reviews.
+  const prepared = prepareReviews(raw, now, settings);
+  const fullText = new Map(raw.map((r) => [r.id, r]));
+  const { tags, quotes: praiseQuotes } = readPraise(
+    prepared.map((r) => fullText.get(r.id) ?? r),
+    [kept.business.name, search.city],
+  );
+  const { badReviews, otherRatings } = splitReviews(prepared, tags);
   const { labels, evidence } = await classify(
     badReviews.filter((r) => r.text.trim() !== ""),
     type,
   );
   // When the pull came back full, older reviews exist that were not read: the counts reach back only this far.
   const hitLimit = raw.length >= settings.reviewsPulled;
-  const oldest = raw.map((r) => r.isoDate).filter((d): d is string => d !== null).sort()[0] ?? null;
+  const oldest =
+    raw
+      .map((r) => r.isoDate)
+      .filter((d): d is string => d !== null)
+      .sort()[0] ?? null;
   console.info(
     `[one-star-lead] search "${search.business} in ${search.city}", business ${kept.index}: ${counter.total()} credits for ${raw.length} reviews, as reported by context.dev`,
   );
-  return { index: kept.index, business: kept.business, badReviews, otherRatings, coverageStart: hitLimit ? oldest : null, labels, evidence };
+  return {
+    index: kept.index,
+    business: kept.business,
+    badReviews,
+    otherRatings,
+    praiseQuotes,
+    coverageStart: hitLimit ? oldest : null,
+    labels,
+    evidence,
+  };
 }
 
 /**
@@ -207,7 +326,11 @@ export async function runSearch(options: {
   now?: Date;
 }): Promise<SearchResult> {
   const search = await findBusinesses(options);
-  const pulled = await runQueue(search.kept, (kept) => pullLead({ ...options, search, kept }), { concurrency: 2 });
+  const pulled = await runQueue(
+    search.kept,
+    (kept) => pullLead({ ...options, search, kept }),
+    { concurrency: 2 },
+  );
   const leads: LeadResult[] = [];
   const failed: number[] = [];
   for (const [i, result] of pulled.entries()) {

@@ -19,7 +19,15 @@ type ThemeEntry = {
 
 type TypeEntry = { id: string; label: string; audience: string; themes: string[]; searchTerms: string[] };
 
-export type ThemesConfig = { themes: Record<string, ThemeEntry>; sharedThemes: string[]; businessTypes: TypeEntry[] };
+type PraiseEntry = { id: string; name: string; short: string; keywords: string[] };
+
+export type ThemesConfig = {
+  themes: Record<string, ThemeEntry>;
+  sharedThemes: string[];
+  businessTypes: TypeEntry[];
+  /** What good reviews praise, the same for every business type. */
+  praise: PraiseEntry[];
+};
 
 /** A theme that can be the pitch, with its offer already filled for the business type's audience. */
 export type PitchTheme = {

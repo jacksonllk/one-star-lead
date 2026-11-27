@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Modal } from "./modal";
+import { searchFromPath } from "@/lib/links";
 import { SearchForm } from "./search-form";
 
 /**
@@ -39,7 +40,7 @@ export function FindLeadsDialog() {
   }, []);
 
   if (openOn === null || openOn !== pathname) return null;
-  const current = currentSearch(pathname);
+  const current = searchFromPath(pathname);
   return (
     <Modal title="Find leads" width={640} onClose={() => setOpenOn(null)}>
       <SearchForm business={current?.business} city={current?.city} autoFocus />
@@ -47,18 +48,4 @@ export function FindLeadsDialog() {
   );
 }
 
-/** The search on screen, from a results or business page address (/s/{business}/{city}/…). */
-function currentSearch(
-  pathname: string,
-): { business: string; city: string } | null {
-  const [, s, business, city] = pathname.split("/");
-  if (s !== "s" || !business || !city) return null;
-  try {
-    return {
-      business: decodeURIComponent(business),
-      city: decodeURIComponent(city),
-    };
-  } catch {
-    return null;
-  }
-}
+

@@ -2,6 +2,7 @@
  * Short quotes for the business page (spec section 6): up to 15 words from a kept review, never the reviewer.
  * The quote is the sentence that holds the matched words, so it shows why the review counted.
  */
+import { namesSomeone } from "./names";
 import type { Review } from "./types";
 
 export const MAX_QUOTE_WORDS = 15;
@@ -40,20 +41,25 @@ export function quoteFor(review: Review, matched?: string): string {
   return `${start > 0 ? "…" : ""}${cut}${start + MAX_QUOTE_WORDS < words.length ? "…" : ""}`;
 }
 
-/** Up to `count` quotes for one theme, from the reviews labelled with it, newest first. */
+/**
+ * Up to `count` quotes for one theme, from the reviews labelled with it, newest first. A quote that seems to name a
+ * person is skipped (lib/names.ts). `allowed` holds the business and city name words.
+ */
 export function quotesForTheme(
   reviews: Review[],
   labels: Record<string, string[]>,
   evidence: Record<string, Record<string, string>>,
   theme: string,
+  allowed: Set<string>,
   count = 2,
 ): string[] {
   // Two reviews can read the same (or be cut to the same words): show each quote once.
   const quotes = new Set<string>();
   for (const r of reviews) {
     if (quotes.size >= count) break;
-    if (labels[r.id]?.includes(theme))
-      quotes.add(quoteFor(r, evidence[r.id]?.[theme]));
+    if (!labels[r.id]?.includes(theme)) continue;
+    const quote = quoteFor(r, evidence[r.id]?.[theme]);
+    if (!namesSomeone(quote, allowed)) quotes.add(quote);
   }
   return [...quotes];
 }

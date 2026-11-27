@@ -1,10 +1,10 @@
 import { Redis } from "@upstash/redis";
 import { checkTtl, prefixed, type Store } from "./types";
 
-/** The three Redis commands this adapter uses. Nothing else, so it can never touch keys outside the prefix. */
+/** The Redis commands this adapter uses. Nothing else, so it can never touch keys outside the prefix. */
 export type RedisLike = {
   get(key: string): Promise<unknown>;
-  set(key: string, value: string, options?: { ex: number }): Promise<unknown>;
+  set(key: string, value: string, options?: { ex: number; nx?: true }): Promise<unknown>;
   del(key: string): Promise<unknown>;
 };
 
@@ -27,6 +27,12 @@ export function createUpstashStore(redis: RedisLike): Store {
       checkTtl(ttl);
       if (ttl === undefined) await redis.set(prefixed(key), json);
       else await redis.set(prefixed(key), json, { ex: ttl });
+    },
+    async setIfAbsent(key, value, options) {
+      checkTtl(options.ttlSeconds);
+      // SET with NX writes only when the key is missing, in one command. It answers "OK" when it wrote.
+      const result = await redis.set(prefixed(key), JSON.stringify(value), { ex: options.ttlSeconds, nx: true });
+      return result === "OK";
     },
     async delete(key) {
       await redis.del(prefixed(key));

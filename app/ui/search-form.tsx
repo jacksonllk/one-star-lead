@@ -1,13 +1,16 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { search, type SearchState } from "../actions";
-import { button } from "./styles";
+import { PlaceInput } from "./place-input";
+import { button, chip } from "./styles";
 
 /**
  * One search bar: the Business and City fields side by side and the button inside the bar, like a booking site's search.
  * On a phone the fields stack and the button spans the width. The search runs only on submit (Enter or the button),
- * never while typing, because each search calls a paid API.
+ * never while typing, because each search calls a paid API. The City box suggests places as you type. Both boxes keep
+ * what was typed when the search fails or asks which place was meant.
  */
 export function SearchForm({
   business = "",
@@ -25,22 +28,41 @@ export function SearchForm({
     search,
     { error: null },
   );
+  const [businessText, setBusinessText] = useState(business);
+  const [cityText, setCityText] = useState(city);
+  const form = useRef<HTMLFormElement>(null);
 
   return (
-    <form action={action} className="@container">
+    <form ref={form} action={action} className="@container">
       <div className="ui-field flex flex-col rounded-[10px] shadow-[0_1px_2px_rgba(16,24,40,0.05)] @lg:flex-row @lg:items-center">
-        <Field
-          name="business"
-          label="Business"
-          placeholder="plumbers"
-          value={business}
-          autoFocus={autoFocus}
-        />
+        <Field label="Business">
+          <input
+            name="business"
+            value={businessText}
+            onChange={(e) => setBusinessText(e.target.value)}
+            placeholder="plumbers"
+            autoFocus={autoFocus}
+            // The Find leads box starts with the words selected, so typing replaces them.
+            onFocus={autoFocus ? (e) => e.currentTarget.select() : undefined}
+            autoComplete="off"
+            required
+            maxLength={80}
+            className={INPUT}
+          />
+        </Field>
         <span
           aria-hidden
           className="mx-4 h-px bg-rule @lg:mx-0 @lg:my-2.5 @lg:h-auto @lg:w-px @lg:self-stretch"
         />
-        <Field name="city" label="City" placeholder="Austin, TX" value={city} />
+        <Field label="City">
+          <PlaceInput
+            name="city"
+            value={cityText}
+            onChange={setCityText}
+            placeholder="Austin, TX"
+            className={INPUT}
+          />
+        </Field>
         <div className="p-1.5 pt-0 @lg:pt-1.5">
           <button
             type="submit"
@@ -62,38 +84,43 @@ export function SearchForm({
           <span className="text-warn">{state.error}</span>
         ) : null}
       </p>
+      {!pending && state.choices && (
+        // One click picks the place and runs the search.
+        <div className="mt-1 flex flex-wrap gap-1.5">
+          {state.choices.map((place) => (
+            <button
+              key={place.label}
+              type="button"
+              onClick={() => {
+                flushSync(() => setCityText(place.label));
+                form.current?.requestSubmit();
+              }}
+              className={chip(false)}
+            >
+              {place.label}
+            </button>
+          ))}
+        </div>
+      )}
     </form>
   );
 }
 
-/** A label above its input, both inside the bar. The whole box is the click target. */
+const INPUT =
+  "text-body w-full bg-transparent text-ink outline-none placeholder:text-muted";
+
+/** A label above its box, both inside the bar. The whole field is the click target. */
 function Field({
-  name,
   label,
-  placeholder,
-  value,
-  autoFocus = false,
+  children,
 }: {
-  name: string;
   label: string;
-  placeholder: string;
-  value: string;
-  autoFocus?: boolean;
+  children: React.ReactNode;
 }) {
   return (
     <label className="flex min-w-0 flex-1 cursor-text flex-col justify-center gap-0.5 px-4 py-2.5">
       <span className="text-small font-semibold text-ink">{label}</span>
-      <input
-        name={name}
-        defaultValue={value}
-        placeholder={placeholder}
-        autoFocus={autoFocus}
-        onFocus={autoFocus ? (e) => e.currentTarget.select() : undefined}
-        autoComplete="off"
-        required
-        maxLength={80}
-        className="text-body w-full bg-transparent text-ink outline-none placeholder:text-muted"
-      />
+      {children}
     </label>
   );
 }

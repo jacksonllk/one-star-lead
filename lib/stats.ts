@@ -5,6 +5,9 @@
  */
 import { isRecent } from "./filter";
 import { countThemes, type ThemeCounts } from "./pitch";
+import { namesSomeone } from "./names";
+import { PRAISE } from "./praise";
+import { quoteFor } from "./quotes";
 import type { KeptBusiness, LeadResult, SearchResult } from "./search";
 import type { BusinessType } from "./themes";
 import type { Review } from "./types";
@@ -50,7 +53,34 @@ export type LeadStats = {
   badWithText: Review[];
   themes: ThemeCounts;
   enough: boolean;
+  praise: PraiseStats;
 };
+
+export type PraiseStats = {
+  /** Good reviews in the period with enough words to read for praise (8 or more). */
+  read: number;
+  /** Each praise at least one of them mentions, most mentions first, with the newest quote in the period. */
+  themes: { id: string; name: string; short: string; count: number; share: number; quote: string | null }[];
+};
+
+/** What the period's good reviews praise. Counts cover every good review read, quotes the few kept per praise. */
+export function praiseStats(lead: LeadResult, now: Date, months: number): PraiseStats {
+  const counts = new Map<string, number>();
+  let read = 0;
+  for (const [day, , tags] of lead.otherRatings) {
+    if (tags === undefined || !isRecent(day, now, months)) continue;
+    read++;
+    for (const id of tags.split(",")) if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  const themes = PRAISE.filter((p) => counts.has(p.id))
+    .map((p) => {
+      const count = counts.get(p.id)!;
+      const quote = lead.praiseQuotes[p.id]?.find((q) => isRecent(q.day, now, months))?.text ?? null;
+      return { id: p.id, name: p.name, short: p.short, count, share: read ? count / read : 0, quote };
+    })
+    .sort((a, b) => b.count - a.count);
+  return { read, themes };
+}
 
 function periodStart(now: Date, months: number): Date {
   const start = new Date(now);
@@ -82,6 +112,7 @@ export function leadStats(lead: LeadResult, type: BusinessType, now: Date, month
     badWithText,
     themes: countThemes(badWithText, lead.labels, type),
     enough: bad.length >= ENOUGH_BAD,
+    praise: praiseStats(lead, now, months),
   };
 }
 
@@ -90,6 +121,28 @@ export function pendingBusinesses(result: SearchResult): KeptBusiness[] {
   const done = new Set([...result.leads.map((l) => l.index), ...result.failed]);
   return result.kept.filter((k) => !done.has(k.index));
 }
+
+/**
+ * How often the other businesses in the search are praised for each thing, in the period. A business stands out for a
+ * praise when its share is well above theirs, which says more than the praise every business gets.
+ */
+export function praiseOfOthers(leads: LeadResult[], except: number, now: Date, months: number): { read: number; businesses: number; share: (id: string) => number | null } {
+  const counts = new Map<string, number>();
+  let read = 0;
+  let businesses = 0;
+  for (const lead of leads) {
+    if (lead.index === except) continue;
+    const p = praiseStats(lead, now, months);
+    if (p.read === 0) continue;
+    businesses++;
+    read += p.read;
+    for (const t of p.themes) counts.set(t.id, (counts.get(t.id) ?? 0) + t.count);
+  }
+  return { read, businesses, share: (id) => (read ? (counts.get(id) ?? 0) / read : null) };
+}
+
+/** A praise stands out at 10 points or more above the other businesses, from at least 3 reviews (a guess, unverified). */
+export const STANDS_OUT = { points: 0.1, minCount: 3 };
 
 export type RankedLead = { lead: LeadResult; stats: LeadStats };
 
@@ -123,11 +176,11 @@ export type MarketStats = {
   /** Share of the market's bad reviews the owners replied to, 0 to 1. */
   ownerReplyShare: number;
   /** Each complaint with at least one mention: how many bad reviews mention it, and their share of all bad reviews with text. */
-  themes: { id: string; name: string; short: string; pitch: boolean; count: number; share: number; example: { text: string; matched?: string } | null }[];
+  themes: { id: string; name: string; short: string; pitch: boolean; count: number; share: number; example: string | null }[];
 };
 
-/** The numbers for the whole list, for the market line and the complaint chips. */
-export function marketStats(ranked: RankedLead[], type: BusinessType): MarketStats {
+/** The numbers for the whole list, for the market line and the complaint chips. `allowed`: business and city name words for quotes. */
+export function marketStats(ranked: RankedLead[], type: BusinessType, allowed: Set<string>): MarketStats {
   const reviews = ranked.reduce((n, r) => n + r.stats.total, 0);
   const bad = ranked.reduce((n, r) => n + r.stats.bad, 0);
   const replied = ranked.reduce((n, r) => n + r.stats.ownerReplied, 0);
@@ -136,12 +189,15 @@ export function marketStats(ranked: RankedLead[], type: BusinessType): MarketSta
   const themes = all
     .map((t) => {
       let count = 0;
-      let example: { text: string; matched?: string } | null = null;
+      let example: string | null = null;
       for (const { lead, stats } of ranked) {
         for (const review of stats.badWithText) {
           if (!lead.labels[review.id]?.includes(t.name)) continue;
           count++;
-          example ??= { text: review.textEnglish ?? review.text, matched: lead.evidence[review.id]?.[t.name] };
+          if (example === null) {
+            const quote = quoteFor(review, lead.evidence[review.id]?.[t.name]);
+            if (!namesSomeone(quote, allowed)) example = quote;
+          }
         }
       }
       return { id: t.id, name: t.name, short: t.short, pitch: type.themes.some((p) => p.id === t.id), count, share: withText ? count / withText : 0, example };

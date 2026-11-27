@@ -4,7 +4,8 @@ import { resultsPath } from "@/lib/links";
 import { sampleDataOn } from "@/lib/sample-data";
 import { Footer } from "./ui/footer";
 import { Brand } from "./ui/nav";
-import { loadRecent } from "./ui/shell";
+import { visibleEntries } from "@/lib/recent";
+import { loadSearches } from "./ui/shell";
 import { RatingTrend } from "./ui/results-view";
 import { MixBar } from "./ui/review-mix";
 import { SearchForm } from "./ui/search-form";
@@ -99,7 +100,10 @@ export default function Home() {
 
 /** Back into the app for a returning visitor: their latest search. Nothing for a first-time visitor. */
 async function YourSearches() {
-  const [latest] = await loadRecent();
+  const { pinned, others } = visibleEntries(await loadSearches());
+  const latest = [...pinned, ...others].sort((a, b) =>
+    b.createdAt.localeCompare(a.createdAt),
+  )[0];
   if (!latest) return null;
   return (
     <Link

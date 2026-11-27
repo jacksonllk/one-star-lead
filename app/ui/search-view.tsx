@@ -1,19 +1,19 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import type { PullAnswer } from "@/app/api/pull/route";
-import { RetryLater, runQueue } from "@/lib/queue";
+import { useCallback } from "react";
 import type { SearchResult } from "@/lib/search";
-import { pendingBusinesses } from "@/lib/stats";
 import type { BusinessType } from "@/lib/themes";
 import { BusinessView } from "./business-view";
 import { PageBar } from "./nav";
+import { useLiveSearch } from "./reading";
 import { ResultsView } from "./results-view";
 import { text } from "./styles";
 
 export type SearchViewProps = {
   result: SearchResult;
+  /** The search's name in the sidebar, for the top bar. */
+  title: string;
   type: BusinessType;
   nowIso: string;
   defaultPeriod: number;
@@ -24,98 +24,15 @@ export type SearchViewProps = {
   senderName: string;
 };
 
-/** Businesses read at once. New Free context.dev accounts allow 2 requests at a time. */
-const AT_ONCE = 2;
-
 /**
- * The search with every business read so far. Businesses not read yet are read here, 2 at a time, one request each
- * (app/api/pull), and each one joins the list as it arrives. Leaving for another search stops the queue.
- */
-function useLiveResult(initial: SearchResult): SearchResult {
-  const router = useRouter();
-  const [result, setResult] = useState(initial);
-  // A new search, or a fresh copy from the server, replaces the local one.
-  const [from, setFrom] = useState(initial);
-  if (from !== initial) {
-    setFrom(initial);
-    setResult(initial);
-  }
-
-  useEffect(() => {
-    // Businesses with fewer reviews read in seconds, so they go first and the list fills in sooner.
-    const pending = pendingBusinesses(initial).sort(
-      (a, b) => a.business.reviewCount - b.business.reviewCount,
-    );
-    if (!pending.length) return;
-    let stopped = false;
-    void runQueue(
-      pending,
-      async (kept) => {
-        // Wait one tick, so a development double run of this effect stops before it sends anything.
-        await new Promise((r) => setTimeout(r, 0));
-        if (stopped) return;
-        const response = await fetch("/api/pull", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          // The server stops a context.dev call at 90 s. This covers a server that never answers.
-          signal: AbortSignal.timeout(120_000),
-          body: JSON.stringify({
-            business: initial.business,
-            city: initial.city,
-            searchId: initial.id,
-            index: kept.index,
-          }),
-        });
-        if (!response.ok)
-          throw new Error(
-            `Reading business ${kept.index} failed with status ${response.status}`,
-          );
-        const answer = (await response.json()) as PullAnswer;
-        if ("retryAfter" in answer) throw new RetryLater(answer.retryAfter);
-        if (stopped) return;
-        if ("gone" in answer) {
-          // The search expired or ran again: load the saved one.
-          stopped = true;
-          router.refresh();
-          return;
-        }
-        setResult((r) =>
-          "lead" in answer
-            ? {
-                ...r,
-                leads: [
-                  ...r.leads.filter((l) => l.index !== kept.index),
-                  answer.lead,
-                ],
-              }
-            : { ...r, failed: [...r.failed, kept.index] },
-        );
-      },
-      { concurrency: AT_ONCE },
-    ).then((outcomes) => {
-      if (stopped) return;
-      // A request that never got an answer counts as not read on this page. A reload tries it again.
-      const lost = pending
-        .filter((_, i) => !outcomes[i].ok)
-        .map((k) => k.index);
-      if (lost.length)
-        setResult((r) => ({ ...r, failed: [...r.failed, ...lost] }));
-    });
-    return () => {
-      stopped = true;
-    };
-  }, [initial, router]);
-
-  return result;
-}
-
-/**
- * One search, as the list or as one business, chosen from the address: /s/{business}/{city} is the list and
- * /s/{business}/{city}/{n} is business n. Both routes render this, so a reload or a shared link opens the right view,
+ * One search, as the list or as one business, chosen from the address: /search/{business}/{city} is the list and
+ * /search/{business}/{city}/{n} is business n. Both routes render this, so a reload or a shared link opens the right view,
  * and moving between them (SoftLink) happens in the browser without a server request.
  */
 export function SearchView(props: SearchViewProps) {
-  const result = useLiveResult(props.result);
+  const router = useRouter();
+  const reload = useCallback(() => router.refresh(), [router]);
+  const { result, reading } = useLiveSearch(props.result, reload);
   const pathname = usePathname();
   const n = pathname.split("/")[4];
   const index = n === undefined || n === "" ? null : Number(n);
@@ -132,6 +49,7 @@ export function SearchView(props: SearchViewProps) {
         defaultPeriod={props.defaultPeriod}
         reviewsPulled={props.reviewsPulled}
         senderName={props.senderName}
+        title={props.title}
       />
     );
   }
@@ -142,7 +60,7 @@ export function SearchView(props: SearchViewProps) {
         <PageBar
           crumbs={[
             {
-              label: `${result.business} in ${result.city}`,
+              label: props.title,
               href: pathname.slice(0, pathname.lastIndexOf("/")),
               soft: true,
             },
@@ -174,6 +92,8 @@ export function SearchView(props: SearchViewProps) {
       sample={props.sample}
       minReviews={props.minReviews}
       maxReviews={props.maxReviews}
+      reading={reading}
+      title={props.title}
     />
   );
 }

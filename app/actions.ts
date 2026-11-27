@@ -1,21 +1,35 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { resultsPath } from "@/lib/links";
-import { findBusinesses, searchKey } from "@/lib/search";
-import { chooseScrapeApi, SEARCH_TTL_SECONDS } from "@/lib/search-store";
+import { currentOwner, ownerForWrite } from "@/lib/owner";
 import {
-  addRecent,
-  formatRecent,
-  parseRecent,
-  RECENT_COOKIE,
-  RECENT_MAX_AGE,
+  addEntry,
+  deleteEntry,
+  pinEntry,
+  renameEntry,
+  restoreEntry,
 } from "@/lib/recent";
+import { resolvePlace, type Place } from "@/lib/places";
+import { findBusinesses } from "@/lib/search";
+import {
+  chooseScrapeApi,
+  findSameResults,
+  loadEntries,
+  loadSavedSearch,
+  saveAlias,
+  saveEntries,
+  saveSearch,
+} from "@/lib/search-store";
 import { loadSettings } from "@/lib/settings";
 import { getStore } from "@/lib/store";
 
-export type SearchState = { error: string | null };
+export type SearchState = {
+  error: string | null;
+  /** When the city names several places: the biggest few, for the form to offer as one-click choices. */
+  choices?: Place[];
+};
 
 const MAX_INPUT = 80;
 
@@ -28,22 +42,94 @@ export async function search(
   form: FormData,
 ): Promise<SearchState> {
   const business = String(form.get("business") ?? "").trim();
-  const city = String(form.get("city") ?? "").trim();
-  if (!business || !city)
+  const typedCity = String(form.get("city") ?? "").trim();
+  if (!business || !typedCity)
     return { error: "Type a kind of business and a city." };
-  if (business.length > MAX_INPUT || city.length > MAX_INPUT)
+  if (business.length > MAX_INPUT || typedCity.length > MAX_INPUT)
     return { error: "Keep each box under 80 characters." };
 
-  const store = getStore();
-  if (!store.store)
+  // The city becomes the one name of the place it means ("austin texas" -> "Austin, TX"), so every wording of a place
+  // finds the same saved search. A name shared by several big places is asked about before any paid call.
+  const place = await resolvePlace(typedCity);
+  if (place.kind === "several")
+    return {
+      error: `Which ${place.name} do you mean?`,
+      choices: place.places,
+    };
+  const city = place.kind === "place" ? place.place.label : typedCity;
+
+  const store = getStore().store;
+  if (!store)
     return {
       error:
         "This copy has no database yet. Follow the setup steps in the README.",
     };
+  const owner = await ownerForWrite();
 
+  // The same search, in any wording, opens as saved: no new API call. Its unread businesses carry on reading.
+  let words = await loadSavedSearch(store, owner, business, city);
+  // Set when a new wording found mostly the businesses of a saved search, which then opens instead.
+  let sameAs: string | null = null;
+  if (!words) {
+    const { api, error } = chooseScrapeApi();
+    if (!api) return { error };
+    try {
+      const found = await findBusinesses({
+        api,
+        business,
+        city,
+        settings: loadSettings(),
+      });
+      // The business list cost 1 credit. Reading the businesses again would cost 1 each, so a match opens the saved
+      // search, and this wording points to it from now on.
+      const match = await findSameResults(
+        store,
+        owner,
+        found,
+        await loadEntries(store, owner),
+      );
+      if (match) {
+        await saveAlias(store, owner, found, match);
+        sameAs = `${found.business} in ${found.city}`;
+        words = match;
+      } else {
+        await saveSearch(store, owner, found);
+        words = found;
+      }
+    } catch (error) {
+      // The cause goes to the server log for the developer. The screen names only what failed.
+      console.error("[one-star-lead] search failed", error);
+      return { error: "Search failed. Try again in a minute." };
+    }
+  }
+  await saveEntries(
+    store,
+    owner,
+    addEntry(await loadEntries(store, owner), {
+      business: words.business,
+      city: words.city,
+      createdAt: new Date().toISOString(),
+    }),
+  );
+  // Reload the sidebar too: it sits in the layout, which a redirect alone does not reload.
+  refresh();
+  const path = resultsPath(words.business, words.city);
+  redirect(sameAs ? `${path}?same=${encodeURIComponent(sameAs)}` : path);
+}
+
+/**
+ * Reads a search's businesses again: a new business list (1 credit) and every business read afresh, never taken from
+ * another search's copy. The name and pin stay.
+ */
+export async function refreshSearch(
+  business: string,
+  city: string,
+): Promise<SearchState> {
+  const store = getStore().store;
+  const owner = await currentOwner();
+  if (!store || !owner) return { error: "Refresh failed. Try again." };
   const { api, error } = chooseScrapeApi();
   if (!api) return { error };
-
   try {
     const search = await findBusinesses({
       api,
@@ -51,26 +137,52 @@ export async function search(
       city,
       settings: loadSettings(),
     });
-    await store.store.set(searchKey(business, city), search, {
-      ttlSeconds: SEARCH_TTL_SECONDS,
-    });
+    await saveSearch(store, owner, { ...search, fresh: true });
+    await saveEntries(
+      store,
+      owner,
+      addEntry(await loadEntries(store, owner), {
+        business: search.business,
+        city: search.city,
+        createdAt: search.createdAt,
+      }),
+    );
+    refresh();
+    return { error: null };
   } catch (error) {
-    // The cause goes to the server log for the developer. The screen names only what failed.
-    console.error("[one-star-lead] search failed", error);
-    return { error: "Search failed. Try again in a minute." };
+    console.error("[one-star-lead] refresh failed", error);
+    return { error: "Refresh failed. Try again in a minute." };
   }
-  // The visitor's own recent searches, in their cookie: never shared with other visitors.
-  const jar = await cookies();
-  const recent = addRecent(parseRecent(jar.get(RECENT_COOKIE)?.value), {
-    business,
-    city,
-    createdAt: new Date().toISOString(),
-  });
-  jar.set(RECENT_COOKIE, formatRecent(recent), {
-    path: "/",
-    maxAge: RECENT_MAX_AGE,
-    sameSite: "lax",
-    httpOnly: true,
-  });
-  redirect(resultsPath(business, city));
+}
+
+type Target = { business: string; city: string };
+
+/** Changes the owner's sidebar list. Each change is one small server action. */
+async function changeList(
+  edit: (
+    list: Awaited<ReturnType<typeof loadEntries>>,
+  ) => Awaited<ReturnType<typeof loadEntries>>,
+): Promise<void> {
+  const store = getStore().store;
+  const owner = await currentOwner();
+  if (!store || !owner) return;
+  await saveEntries(store, owner, edit(await loadEntries(store, owner)));
+  refresh();
+}
+
+export async function renameSearch(target: Target, title: string) {
+  await changeList((list) => renameEntry(list, target, title));
+}
+
+export async function pinSearch(target: Target, pinned: boolean) {
+  await changeList((list) => pinEntry(list, target, pinned));
+}
+
+/** Hides the search at once. Its data is removed a minute later, so Undo (restoreSearch) can bring it back. */
+export async function deleteSearch(target: Target) {
+  await changeList((list) => deleteEntry(list, target, new Date()));
+}
+
+export async function restoreSearch(target: Target) {
+  await changeList((list) => restoreEntry(list, target));
 }

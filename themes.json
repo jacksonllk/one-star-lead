@@ -1,5 +1,5 @@
 {
-  "about": "Complaint themes, and the business types that use them. Edit an angle or offer to sell your own product. {audience} in an offer becomes the business type's audience. Keywords are phrases matched as whole words (a plural ending also matches), or patterns starting with \"re:\". A match right after \"no\", \"not\" or \"never\" in the same sentence does not count. Reviews are read in English (Google's translation is used for other languages). \"short\" is the label in chips and tables, under 24 characters. A theme with \"pitch\": false is counted but never used as the pitch. A search for a business type not listed here uses the \"general\" type.",
+  "about": "Complaint themes, and the business types that use them. Edit an angle or offer to sell your own product. {audience} in an offer becomes the business type's audience. Keywords are phrases matched as whole words (a plural ending also matches), or patterns starting with \"re:\". A match right after \"no\", \"not\" or \"never\" in the same sentence does not count. Reviews are read in English (Google's translation is used for other languages). \"short\" is the label in chips and tables, under 24 characters. A theme with \"pitch\": false is counted but never used as the pitch. A search for a business type not listed here uses the \"general\" type. \"praise\" lists what good reviews praise. It is the same for every business type, and only good reviews of 8 words or more are read for it.",
   "themes": {
     "arrival": {
       "name": "Missed or vague arrival times",
@@ -532,6 +532,173 @@
       ]
     }
   },
+  "praise": [
+    {
+      "id": "ontime",
+      "name": "On time",
+      "short": "On time",
+      "keywords": [
+        "on time",
+        "right on time",
+        "punctual",
+        "prompt",
+        "promptly",
+        "arrived early",
+        "showed up early",
+        "showed up when",
+        "arrived when",
+        "within the window"
+      ]
+    },
+    {
+      "id": "fast",
+      "name": "Quick to respond",
+      "short": "Quick to respond",
+      "keywords": [
+        "same day",
+        "same-day",
+        "next day",
+        "came out quickly",
+        "came out right away",
+        "responded quickly",
+        "quick response",
+        "fast response",
+        "responsive",
+        "got back to me quickly",
+        "quick to respond",
+        "called back quickly",
+        "squeezed me in",
+        "fit me in",
+        "fit us in",
+        "within an hour",
+        "within the hour"
+      ]
+    },
+    {
+      "id": "price",
+      "name": "Fair prices",
+      "short": "Fair prices",
+      "keywords": [
+        "fair price",
+        "fair pricing",
+        "price was fair",
+        "prices were fair",
+        "pricing was fair",
+        "fairly priced",
+        "price was reasonable",
+        "prices are fair",
+        "fair quote",
+        "reasonable",
+        "reasonably priced",
+        "affordable",
+        "good price",
+        "great price",
+        "good value",
+        "great value",
+        "upfront pricing",
+        "up front pricing",
+        "transparent pricing",
+        "no hidden fees",
+        "competitive",
+        "worth every penny",
+        "worth the money",
+        "less than expected"
+      ]
+    },
+    {
+      "id": "communication",
+      "name": "Clear communication",
+      "short": "Communication",
+      "keywords": [
+        "explained",
+        "kept me informed",
+        "kept us informed",
+        "kept me updated",
+        "kept us updated",
+        "communication",
+        "communicated",
+        "communicative",
+        "answered all my questions",
+        "answered my questions",
+        "walked me through",
+        "walked us through",
+        "informative"
+      ]
+    },
+    {
+      "id": "quality",
+      "name": "Good work",
+      "short": "Good work",
+      "keywords": [
+        "great job",
+        "good job",
+        "excellent job",
+        "amazing job",
+        "fantastic job",
+        "great work",
+        "excellent work",
+        "quality work",
+        "high quality",
+        "thorough",
+        "attention to detail",
+        "workmanship",
+        "fixed the problem",
+        "fixed the issue",
+        "solved the problem",
+        "done right"
+      ]
+    },
+    {
+      "id": "staff",
+      "name": "Friendly and professional",
+      "short": "Friendly staff",
+      "keywords": [
+        "professional",
+        "friendly",
+        "courteous",
+        "polite",
+        "respectful",
+        "knowledgeable",
+        "helpful",
+        "pleasant"
+      ]
+    },
+    {
+      "id": "tidy",
+      "name": "Clean and tidy",
+      "short": "Clean and tidy",
+      "keywords": [
+        "cleaned up",
+        "clean up after",
+        "left it clean",
+        "left everything clean",
+        "very clean",
+        "spotless",
+        "tidy",
+        "no mess",
+        "left no mess",
+        "shoe covers",
+        "booties"
+      ]
+    },
+    {
+      "id": "honest",
+      "name": "Honest",
+      "short": "Honest",
+      "keywords": [
+        "honest",
+        "honesty",
+        "trustworthy",
+        "integrity",
+        "didn't upsell",
+        "did not upsell",
+        "no upselling",
+        "not pushy",
+        "no pressure",
+        "straightforward"
+      ]
+    }
+  ],
   "sharedThemes": [
     "quality",
     "rude",
