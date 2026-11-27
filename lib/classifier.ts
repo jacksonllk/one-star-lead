@@ -24,6 +24,12 @@ export type ClassifierChoice = { kind: "keywords" | "model"; classify: Classifie
 
 type Env = Record<string, string | undefined>;
 
+/** True when this server sorts reviews with the built-in keywords (the default), which cost nothing to run again. */
+export function usesKeywords(env: Env = process.env): boolean {
+  const choice = (env.CLASSIFIER ?? "").trim().toLowerCase();
+  return choice === "" || choice === "keywords";
+}
+
 /** The classifier for this server. Throws a clear error when CLASSIFIER has an unknown value or the model has no key. */
 export function chooseClassifier(env: Env = process.env, makeModel: (env: Env) => ModelApi = createModel): ClassifierChoice {
   const choice = (env.CLASSIFIER ?? "").trim().toLowerCase();

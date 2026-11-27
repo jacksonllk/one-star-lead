@@ -30,7 +30,8 @@ describe("keyword sorting", () => {
 
   it("labels each review with every theme whose keywords it contains", () => {
     expect(labels).toEqual({
-      a: ["Missed or vague arrival times"],
+      // "nobody called" is a complaint about calls too.
+      a: ["Missed or vague arrival times", "Calls and messages go unanswered"],
       b: ["Price and billing surprises"],
       c: ["Calls and messages go unanswered"],
       d: ["Problem not fixed the first time", "Rude or pushy staff"],
@@ -91,6 +92,7 @@ describe("keyword sorting", () => {
   });
 
   it("picks the pitch from the counts", () => {
-    expect(pitchTheme(countThemes(reviews, labels, home), home)!.theme.id).toBe("arrival");
+    // Unanswered calls in a, c and g beat missed arrivals in a and f.
+    expect(pitchTheme(countThemes(reviews, labels, home), home)!.theme.id).toBe("unreachable");
   });
 });

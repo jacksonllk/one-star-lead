@@ -7,9 +7,11 @@ import { Select } from "./select";
 export function PeriodSelect({
   value,
   onChange,
+  small = false,
 }: {
   value: Period;
   onChange: (p: Period) => void;
+  small?: boolean;
 }) {
   return (
     <Select
@@ -20,6 +22,7 @@ export function PeriodSelect({
       }))}
       onChange={onChange}
       label="Period"
+      small={small}
     />
   );
 }

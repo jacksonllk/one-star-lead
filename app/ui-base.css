@@ -136,6 +136,29 @@ button:not(:disabled):active {
   animation: ui-fade-in 180ms var(--ease-out) both;
 }
 
+/*
+ * Content that opens in place (a group's list under its row) grows and shrinks instead of jumping. Wrap the content in
+ * one child: <div class="ui-expand" data-open="true"><div>…</div></div>. Closed, it stays in the page at zero height,
+ * so closing animates too. Give the wrapper `inert` while closed so Tab skips what is hidden. Put padding on an
+ * element inside the child, never on the child itself: the child's own padding stays at full size when closed.
+ */
+.ui-expand {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition-property: grid-template-rows, opacity;
+  transition-duration: var(--duration-panel);
+  transition-timing-function: var(--ease-out);
+}
+.ui-expand[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.ui-expand > * {
+  min-height: 0;
+  overflow: hidden;
+}
+
 /* Key hint chip, such as Enter inside a field or Esc next to a close button. Show it only when the key works now. */
 .ui-kbd {
   display: inline-flex;

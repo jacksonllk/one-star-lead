@@ -1,6 +1,22 @@
 /** "Nov 23": the US date style every screen uses. */
+/** A day in the app's one date format, US style: "Nov 1, 2026". */
 export function shortDate(iso: string): string {
-  return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
+
+/** How precisely a date is known. Google gives owner replies only a relative date ("a month ago"). */
+export type DatePrecision = "day" | "week" | "month" | "year";
+
+/**
+ * A day worked out from a relative date, in the same format, only as precisely as it is known: "Nov 26, 2026" for days
+ * and weeks, "Oct 2026" for months, "2024" for years.
+ */
+export function approxDate(when: { date: string; precision: DatePrecision }): string {
+  const d = new Date(`${when.date}T00:00:00Z`);
+  if (when.precision === "day" || when.precision === "week") return shortDate(d.toISOString());
+  if (when.precision === "month")
+    return d.toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
+  return String(d.getUTCFullYear());
 }
 
 /**

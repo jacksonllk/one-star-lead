@@ -11,7 +11,7 @@ import { businessTypeFor } from "@/lib/themes";
 import { mapsReviewsParsed, mapsSearchParsed, NOW } from "./fixtures/synthetic";
 
 const set = businessTypeFor("plumbers").type;
-const { kept } = filterBusinesses(toBusinesses(mapsSearchParsed()), DEFAULT_SETTINGS);
+const { kept } = filterBusinesses(toBusinesses(mapsSearchParsed()));
 const bad = keepBadReviews(toReviews(mapsReviewsParsed()), NOW, DEFAULT_SETTINGS);
 const leads = rankLeads(kept.map((b, i) => toLead(b, bad.slice(0, Math.max(0, bad.length - i)))));
 const masked = leads.map((lead, i) =>
@@ -23,7 +23,8 @@ const secrets: Secrets = {
   phones: kept.flatMap((b) => (b.phone ? [b.phone] : [])),
   emails: ["owner@northsidepipe.example"],
   ratings: [...new Set(kept.flatMap((b) => (b.rating === null ? [] : [b.rating])))],
-  reviewCounts: kept.map((b) => b.reviewCount),
+  // A count under 100 ("12") also appears as a rank or a bad-review count, and cannot identify a business on its own.
+  reviewCounts: kept.map((b) => b.reviewCount).filter((n) => n >= 100),
   reviewTexts: bad.map((r) => r.text),
 };
 

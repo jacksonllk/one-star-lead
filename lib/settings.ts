@@ -5,14 +5,19 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 export type Settings = {
-  /** Skip businesses with fewer reviews than this. */
+  /**
+   * The review-count range a results page starts with. The user can change it on the page, and only businesses inside
+   * it are read. The maximum keeps big regional firms from filling the first reads, because Google lists them first.
+   */
   minReviews: number;
-  /** Skip businesses with more reviews than this. Very large counts are likely big companies. */
   maxReviews: number;
   /** The period a results page opens on, in months: 3, 6, 12 or 24. Changing it on the page needs no new call. */
   recentMonths: number;
-  /** Businesses kept per search. A Maps search returns at most 20, so 20 keeps every one that passes the filter. */
-  maxBusinesses: number;
+  /**
+   * Businesses read at a time: a new search reads this many, and "Read the next" reads this many more. One Maps search
+   * returned 160 to 187 businesses from 25 Nov (tests/fixtures/local), so a search keeps them all and reads only some.
+   */
+  readBatch: number;
   /**
    * Newest reviews pulled per business, in one call. 1,000 is the most context.dev returns, and any limit costs the
    * same 1 credit (measured 25 Nov). The longest period counts only what these reach back to.
@@ -25,10 +30,10 @@ export type Settings = {
 };
 
 export const DEFAULT_SETTINGS: Settings = {
-  minReviews: 30,
+  minReviews: 10,
   maxReviews: 3000,
   recentMonths: 6,
-  maxBusinesses: 20,
+  readBatch: 20,
   reviewsPulled: 1000,
   reviewChars: 600,
   senderName: "",

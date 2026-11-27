@@ -39,6 +39,30 @@ export function countThemes(reviews: Review[], labels: Labels, business: Busines
   return { total: reviews.length, themes, offTopic };
 }
 
+/** A complaint leads only when at least this many bad reviews mention it: two different customers said the same thing (a guess, unverified). */
+export const TOP_MIN = 2;
+
+export type TopComplaint =
+  /** One complaint leads. */
+  | { kind: "one"; theme: ThemeCount }
+  /** Two or more complaints share the top count. */
+  | { kind: "tie"; themes: ThemeCount[] }
+  /** No complaint appears in more than one bad review. `distinct` complaints, one review each. */
+  | { kind: "none"; distinct: number };
+
+/**
+ * The top complaint, only when one clearly leads: mentioned in at least TOP_MIN bad reviews and more than any other.
+ * Equal leaders are a tie. When no complaint is mentioned more than once, there is no top complaint. Null without any.
+ */
+export function topComplaint(themes: ThemeCount[]): TopComplaint | null {
+  const mentioned = themes.filter((t) => t.count > 0);
+  if (mentioned.length === 0) return null;
+  const most = Math.max(...mentioned.map((t) => t.count));
+  if (most < TOP_MIN) return { kind: "none", distinct: mentioned.length };
+  const leaders = mentioned.filter((t) => t.count === most);
+  return leaders.length === 1 ? { kind: "one", theme: leaders[0] } : { kind: "tie", themes: leaders };
+}
+
 /** The top pitch theme with at least one mention, or null when no pitch theme was mentioned. */
 export function pitchTheme(counts: ThemeCounts, business: BusinessType): { theme: PitchTheme; count: number } | null {
   const top = counts.themes.find((t) => t.pitch && t.count > 0);

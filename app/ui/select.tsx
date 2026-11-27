@@ -14,12 +14,15 @@ export function Select<T extends string | number>({
   options,
   onChange,
   label,
+  small = false,
 }: {
   value: T;
   options: { value: T; label: string }[];
   onChange: (value: T) => void;
   /** What the choice is, for screen readers ("Period"). */
   label: string;
+  /** 28px with small text, for a picker in a section's title row. */
+  small?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const current = Math.max(
@@ -105,7 +108,7 @@ export function Select<T extends string | number>({
             show();
           }
         }}
-        className="ui-field text-body inline-flex h-8 items-center gap-2 rounded-[6px] pr-2.5 pl-3 font-semibold text-ink"
+        className={`ui-field inline-flex items-center rounded-[6px] font-semibold text-ink ${small ? "text-small h-7 gap-1.5 pr-2 pl-2.5" : "text-body h-8 gap-2 pr-2.5 pl-3"}`}
       >
         <span className="figures">{options[current]?.label}</span>
         <svg

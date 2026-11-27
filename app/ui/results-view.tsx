@@ -3,16 +3,26 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { refreshSearch } from "@/app/actions";
+import {
+  formatRange,
+  inRange,
+  nextToRead,
+  parseRange,
+  type ReviewRange,
+} from "@/lib/range";
 import { ago, percent, shortDate } from "@/lib/format";
-import { pitchTheme } from "@/lib/pitch";
+import { mapsLink } from "@/lib/links";
 import { allowedNames } from "@/lib/names";
-import { quotesForTheme } from "@/lib/quotes";
+import { quotesWithMatch } from "@/lib/quotes";
+import { Marked } from "./marked";
 import type { SearchResult } from "@/lib/search";
+import { topComplaint } from "@/lib/pitch";
 import {
   complaintCount,
   marketStats,
   parsePeriod,
   periodLabel,
+  handledIndexes,
   pendingBusinesses,
   rankForPeriod,
   type LeadStats,
@@ -28,8 +38,9 @@ import { PageBar } from "./nav";
 import { SoftLink } from "./soft-link";
 import { TrendBadge } from "./trend-badge";
 import { PeriodSelect } from "./period-select";
+import { readMore } from "./reading";
 import { MIX_COLORS, MixBar } from "./review-mix";
-import { card, chip, hover, link, text } from "./styles";
+import { button, card, chip, hover, link, text } from "./styles";
 
 type Props = {
   result: SearchResult;
@@ -39,8 +50,11 @@ type Props = {
   defaultPeriod: number;
   reviewsPulled: number;
   sample: boolean;
+  /** The review range the page starts with, from settings. The page address can change it. */
   minReviews: number;
   maxReviews: number;
+  /** Businesses read per "Read the next". */
+  readBatch: number;
   /** Indexes of the businesses being read right now. Other unread ones wait their turn. */
   reading: number[];
   /** The search's name, for the top bar. */
@@ -55,33 +69,44 @@ type Props = {
 const GRID =
   "@xl:grid-cols-[1.5rem_minmax(0,1.1fr)_11.5rem_minmax(0,1fr)_1rem] @3xl:grid-cols-[1.5rem_minmax(0,1fr)_7.5rem_11.5rem_minmax(0,1fr)_1rem] @4xl:grid-cols-[1.5rem_minmax(0,1fr)_7.5rem_12rem_minmax(0,1fr)_5rem_1rem]";
 
-/** Reads and writes the period and complaint in the page address, so a bookmark or a shared link keeps them. */
-export function useListParams(defaultPeriod: number) {
+/**
+ * Reads and writes the period, complaint and review range in the page address, so a bookmark or a shared link keeps
+ * them. The range is left out of the address while it is the starting one.
+ */
+export function useListParams(
+  defaultPeriod: number,
+  defaultRange: ReviewRange = { min: 0, max: null },
+) {
   const params = useSearchParams();
   const pathname = usePathname();
   const period = parsePeriod(params.get("period"), defaultPeriod);
   const complaint = params.get("complaint");
-  const set = (next: { period?: Period; complaint?: string | null }) => {
+  const range = parseRange(params.get("reviews"), defaultRange);
+  const set = (next: {
+    period?: Period;
+    complaint?: string | null;
+    range?: ReviewRange;
+  }) => {
     const q = new URLSearchParams(params.toString());
     if (next.period !== undefined) q.set("period", String(next.period));
     if (next.complaint !== undefined) {
       if (next.complaint) q.set("complaint", next.complaint);
       else q.delete("complaint");
     }
+    if (next.range !== undefined) {
+      if (formatRange(next.range) === formatRange(defaultRange))
+        q.delete("reviews");
+      else q.set("reviews", formatRange(next.range));
+    }
     // In the browser only: the page already holds every review, so nothing needs the server.
     window.history.replaceState(null, "", `${pathname}?${q.toString()}`);
   };
   const query = params.toString();
-  return { period, complaint, set, query: query ? `?${query}` : "" };
+  return { period, complaint, range, set, query: query ? `?${query}` : "" };
 }
 
-/** Why a business is not shown, as a plain line: "1 has closed", "2 have fewer than 30 reviews". */
-function skipLine(
-  reason: SkipReason,
-  n: number,
-  minReviews: number,
-  maxReviews: number,
-): string {
+/** Why a business is not shown, as a plain line: "1 has closed", "2 are second listings of a business already shown". */
+function skipLine(reason: SkipReason, n: number): string {
   const one = n === 1;
   switch (reason) {
     case "closed":
@@ -90,10 +115,11 @@ function skipLine(
       return `${n} ${one ? "is" : "are"} in another country with the same city name`;
     case "same_website":
       return `${n} ${one ? "is a second listing" : "are second listings"} of a business already shown`;
+    // Only searches saved before 27 Nov skip by review count. Newer ones keep every business and use the range boxes.
     case "too_few_reviews":
-      return `${n} ${one ? "has" : "have"} fewer than ${minReviews} reviews`;
+      return `${n} ${one ? "has" : "have"} too few reviews`;
     case "too_many_reviews":
-      return `${n} ${one ? "has" : "have"} over ${maxReviews.toLocaleString("en-US")} reviews, likely a chain`;
+      return `${n} ${one ? "has" : "have"} so many reviews it is likely a chain`;
   }
 }
 
@@ -106,21 +132,32 @@ export function ResultsView({
   sample,
   minReviews,
   maxReviews,
+  readBatch,
   reading,
   title,
 }: Props) {
   const now = useMemo(() => new Date(nowIso), [nowIso]);
+  const startRange = useMemo(
+    () => ({ min: minReviews, max: maxReviews }),
+    [minReviews, maxReviews],
+  );
   const {
     period,
     complaint: rawComplaint,
+    range,
     set,
     query,
-  } = useListParams(defaultPeriod);
+  } = useListParams(defaultPeriod, startRange);
   // Set by the search form when a new wording found the businesses of this saved search.
   const sameAs = useSearchParams().get("same");
+  // Every number and row on the page follows the review range, so the summary describes the list under it.
+  const leads = useMemo(
+    () => result.leads.filter((l) => inRange(l.business.reviewCount, range)),
+    [result, range],
+  );
   const allRanked = useMemo(
-    () => rankForPeriod(result.leads, type, now, period),
-    [result, type, now, period],
+    () => rankForPeriod(leads, type, now, period),
+    [leads, type, now, period],
   );
   const market = useMemo(
     () =>
@@ -139,13 +176,17 @@ export function ResultsView({
     rawComplaint && market.themes.some((t) => t.id === rawComplaint)
       ? rawComplaint
       : null;
-  const ranked = useMemo(
+  const rankedAll = useMemo(
     () =>
       complaint
-        ? rankForPeriod(result.leads, type, now, period, complaint)
+        ? rankForPeriod(leads, type, now, period, complaint)
         : allRanked,
-    [complaint, allRanked, result, type, now, period],
+    [complaint, allRanked, leads, type, now, period],
   );
+  // A business with no bad reviews in the period is not a lead: there is no complaint to write about. It gets one line
+  // at the end of the list instead of a row and a business page.
+  const ranked = rankedAll.filter((r) => r.stats.bad > 0);
+  const clean = rankedAll.filter((r) => r.stats.bad === 0);
   const chosen = market.themes.find((t) => t.id === complaint) ?? null;
   const base = usePathname();
   const label = periodLabel(period);
@@ -153,13 +194,33 @@ export function ResultsView({
   const notShown = result.skipped.length + result.failed.length;
   // Businesses whose reviews are still being read. They join the ranked list as they arrive. The ones being read
   // now come first, then the rest in the order they will be read (fewest reviews first).
-  const pending = pendingBusinesses(result).sort(
-    (a, b) =>
-      Number(reading.includes(b.index)) - Number(reading.includes(a.index)) ||
-      a.business.reviewCount - b.business.reviewCount,
-  );
-  const done = result.kept.length - pending.length;
-  const firstRead = pending.length > 0 && result.leads.length === 0;
+  const pendingAll = pendingBusinesses(result);
+  const pending = pendingAll
+    .filter((k) => inRange(k.business.reviewCount, range))
+    .sort(
+      (a, b) =>
+        Number(reading.includes(b.index)) - Number(reading.includes(a.index)) ||
+        a.business.reviewCount - b.business.reviewCount,
+    );
+  // Progress counts the businesses asked for, whatever the range shows now.
+  const asked = result.wanted?.length ?? result.kept.length;
+  const done = asked - pendingAll.length;
+  const firstRead = pendingAll.length > 0 && result.leads.length === 0;
+  const keptInRange = result.kept.filter((k) =>
+    inRange(k.business.reviewCount, range),
+  ).length;
+  // Businesses in the range whose reviews are checked: read or failed, not still in line.
+  const doneIds = new Set([
+    ...result.leads.map((l) => l.index),
+    ...result.failed,
+  ]);
+  const checkedInRange = result.kept.filter(
+    (k) => doneIds.has(k.index) && inRange(k.business.reviewCount, range),
+  ).length;
+  // Businesses in the range that no one asked to read yet. Searches saved before 27 Nov kept only 20, so none.
+  const unread = result.wanted
+    ? nextToRead(result.kept, handledIndexes(result), range, Infinity).length
+    : 0;
   const skipCounts = new Map<SkipReason, number>();
   for (const s of result.skipped)
     skipCounts.set(s.reason, (skipCounts.get(s.reason) ?? 0) + 1);
@@ -175,7 +236,8 @@ export function ResultsView({
           </h1>
           {firstRead ? (
             <p className={`${text.body} mt-2`}>
-              Found {result.kept.length} businesses. Reading their reviews now.
+              Found {result.kept.length} businesses. Checking the reviews of the
+              first {asked} now.
             </p>
           ) : (
             <p className={`${text.body} mt-2`}>
@@ -206,9 +268,9 @@ export function ResultsView({
             className={`${text.meta} mt-2 flex flex-wrap items-center gap-x-1.5`}
           >
             <span aria-live="polite">
-              {pending.length > 0
-                ? `Reading reviews: ${done} of ${result.kept.length} businesses`
-                : `${result.leads.length} businesses shown`}
+              {pendingAll.length > 0
+                ? `Checking reviews: ${done} of ${asked} businesses`
+                : `${ranked.length} ${ranked.length === 1 ? "business" : "businesses"} with bad reviews`}
               {notShown > 0 && `, ${notShown} not shown`}
             </span>
             {notShown > 0 && (
@@ -216,12 +278,10 @@ export function ResultsView({
                 <p className="font-semibold text-ink">Not shown</p>
                 <ul className="space-y-0.5">
                   {[...skipCounts].map(([reason, n]) => (
-                    <li key={reason}>
-                      {skipLine(reason, n, minReviews, maxReviews)}
-                    </li>
+                    <li key={reason}>{skipLine(reason, n)}</li>
                   ))}
                   {result.failed.length > 0 && (
-                    <li>{result.failed.length} could not be read</li>
+                    <li>{result.failed.length} could not be checked</li>
                   )}
                 </ul>
               </InfoTip>
@@ -241,18 +301,18 @@ export function ResultsView({
               so your saved results opened.
             </p>
           )}
-          {pending.length > 0 && (
+          {pendingAll.length > 0 && (
             <div
               role="progressbar"
-              aria-label="Businesses read"
+              aria-label="Businesses checked"
               aria-valuemin={0}
-              aria-valuemax={result.kept.length}
+              aria-valuemax={asked}
               aria-valuenow={done}
-              className="mt-2 h-1 w-full max-w-64 overflow-hidden rounded-full bg-rule"
+              className="mt-2 h-1 w-full overflow-hidden rounded-full bg-rule"
             >
               <div
                 className="h-full rounded-full bg-ink transition-[width] duration-500"
-                style={{ width: `${(done / result.kept.length) * 100}%` }}
+                style={{ width: `${(done / asked) * 100}%` }}
               />
             </div>
           )}
@@ -265,9 +325,21 @@ export function ResultsView({
         </header>
 
         <section className={`@container mt-6 overflow-hidden ${card}`}>
-          {/* The period heads the table: it decides every number in it. The complaint filter is its own row under it. */}
-          <div className="border-b border-rule bg-panel px-4 py-2.5">
-            <PeriodSelect value={period} onChange={(p) => set({ period: p })} />
+          {/* The table's top row: the review range on the left, the period on the right. Both decide every number in it. The complaint filter is its own row under it. */}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-rule bg-panel px-4 py-2.5">
+            <RangeBoxes
+              range={range}
+              onChange={(r) => set({ range: r })}
+              matching={keptInRange}
+              total={result.kept.length}
+            />
+            <span className="ml-auto">
+              <PeriodSelect
+                value={period}
+                onChange={(p) => set({ period: p })}
+                small
+              />
+            </span>
           </div>
           {market.themes.length > 0 && (
             <div
@@ -315,10 +387,13 @@ export function ResultsView({
             </div>
           )}
 
-          {ranked.length === 0 && pending.length === 0 ? (
+          {ranked.length === 0 && pending.length === 0 && clean.length === 0 ? (
             <p className={`${text.body} px-4 py-10`}>
-              No businesses to show for this search. Try a nearby city or a
-              different kind of business.
+              {result.kept.length === 0
+                ? "No businesses to show for this search. Try a nearby city or a different kind of business."
+                : keptInRange === 0
+                  ? "No business in this search has a review count in this range. Widen the range above."
+                  : "No business in this range has been checked yet."}
             </p>
           ) : (
             <>
@@ -364,7 +439,6 @@ export function ResultsView({
                     key={r.lead.index}
                     position={i + 1}
                     ranked={r}
-                    type={type}
                     href={`${base}/${r.lead.index}${query}`}
                     label={label}
                     now={now}
@@ -382,11 +456,237 @@ export function ResultsView({
                   />
                 ))}
               </ol>
+              {clean.length > 0 && (
+                <CleanSection
+                  businesses={clean.map((r) => r.lead.business)}
+                  label={label}
+                />
+              )}
             </>
           )}
+          <CheckMoreRow
+            result={result}
+            range={range}
+            unchecked={unread}
+            checked={checkedInRange}
+            inRange={keptInRange}
+            batch={readBatch}
+            checking={pending.length > 0}
+          />
         </section>
       </div>
     </>
+  );
+}
+
+/**
+ * The review range: two number boxes. Typing changes the list at once, with no new search, because the page already
+ * holds every business the search found. An empty minimum is 0 and an empty maximum is no limit. A maximum below the
+ * minimum is not applied until it is fixed.
+ */
+function RangeBoxes({
+  range,
+  onChange,
+  matching,
+  total,
+}: {
+  range: ReviewRange;
+  onChange: (range: ReviewRange) => void;
+  matching: number;
+  total: number;
+}) {
+  const [min, setMin] = useState(String(range.min));
+  const [max, setMax] = useState(range.max === null ? "" : String(range.max));
+  const apply = (nextMin: string, nextMax: string) => {
+    const lo = nextMin.trim() === "" ? 0 : Number(nextMin);
+    const hi = nextMax.trim() === "" ? null : Number(nextMax);
+    if (!Number.isInteger(lo) || lo < 0) return;
+    if (hi !== null && (!Number.isInteger(hi) || hi < lo)) return;
+    onChange({ min: lo, max: hi });
+  };
+  const box =
+    "ui-field figures text-small h-7 w-16 rounded-[6px] px-2 text-ink outline-none";
+  const digits = (v: string) => v.replace(/\D/g, "").slice(0, 7);
+  return (
+    <div
+      role="group"
+      aria-labelledby="review-range"
+      className="text-small flex flex-wrap items-center gap-x-1.5 gap-y-1 text-muted"
+    >
+      <span id="review-range">Show businesses with</span>
+      <input
+        aria-label="Fewest Google reviews"
+        inputMode="numeric"
+        value={min}
+        onChange={(e) => {
+          const v = digits(e.target.value);
+          setMin(v);
+          apply(v, max);
+        }}
+        placeholder="0"
+        className={box}
+      />
+      <span>to</span>
+      <input
+        aria-label="Most Google reviews"
+        inputMode="numeric"
+        value={max}
+        onChange={(e) => {
+          const v = digits(e.target.value);
+          setMax(v);
+          apply(min, v);
+        }}
+        placeholder="No limit"
+        className={box}
+      />
+      <span>Google reviews</span>
+      <span className="figures">
+        · {matching} of {total} match
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Businesses read with no bad reviews in the period. They are not leads, so they sit in one closed row at the end of
+ * the table, with no business page. Opened, each shows its stars, review count and a Google Maps link. They still count
+ * in the numbers above, so the comparisons stay fair.
+ */
+function CleanSection({
+  businesses,
+  label,
+}: {
+  businesses: Business[];
+  label: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const n = businesses.length;
+  return (
+    <div className="border-t border-rule">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className={`${text.meta} flex min-h-11 w-full items-center gap-2 px-4 text-left ${hover}`}
+      >
+        <span
+          className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`}
+        >
+          <Chevron />
+        </span>
+        {n} {n === 1 ? "business" : "businesses"} had no bad reviews in the last{" "}
+        {label}
+      </button>
+      {open && (
+        <ul>
+          {businesses.map((b) => (
+            <li
+              key={b.placeId}
+              className="flex min-h-12 items-center gap-4 border-t border-rule py-2 pr-4 pl-10"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="text-body block truncate font-semibold text-copy">
+                  {b.name}
+                </span>
+                <span className={`${text.meta} figures block truncate`}>
+                  {b.rating !== null && `${b.rating.toFixed(1)}★ · `}
+                  {b.reviewCount.toLocaleString("en-US")} Google reviews
+                </span>
+              </span>
+              <a
+                href={mapsLink(b)}
+                target="_blank"
+                rel="noreferrer"
+                className={`${link} text-small shrink-0`}
+              >
+                Google Maps
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The table's last row: how many businesses in the range are checked so far, with a slim bar, and on the right the
+ * button that checks the next batch. Checking costs credits, so it runs only when pressed, never on scroll.
+ */
+function CheckMoreRow({
+  result,
+  range,
+  unchecked,
+  checked,
+  inRange,
+  batch,
+  checking,
+}: {
+  result: SearchResult;
+  range: ReviewRange;
+  unchecked: number;
+  checked: number;
+  inRange: number;
+  batch: number;
+  checking: boolean;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!result.wanted)
+    return (
+      <div className={`${text.meta} border-t border-rule bg-panel px-4 py-3`}>
+        This search was saved before the app kept every business it finds.
+        Refresh it to find more.
+      </div>
+    );
+  if (inRange === 0) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-rule bg-panel px-4 py-3">
+      <div className="min-w-0 flex-1">
+        <p className={`${text.body} figures`}>
+          {unchecked === 0 && !checking ? (
+            <>
+              Checked all{" "}
+              <b className={text.strong}>{inRange.toLocaleString("en-US")}</b>{" "}
+              businesses in this range.
+            </>
+          ) : (
+            <>
+              Checked{" "}
+              <b className={text.strong}>{checked.toLocaleString("en-US")}</b>{" "}
+              of {inRange.toLocaleString("en-US")} businesses in this range.
+            </>
+          )}
+        </p>
+        <span
+          aria-hidden
+          className="mt-1.5 block h-1 w-full max-w-80 overflow-hidden rounded-full bg-rule"
+        >
+          <span
+            className="block h-full rounded-full bg-ink transition-[width] duration-500"
+            style={{ width: `${(checked / inRange) * 100}%` }}
+          />
+        </span>
+        {error && <p className="text-small mt-1 text-warn">{error}</p>}
+      </div>
+      {unchecked > 0 && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setError(null);
+            const answer = await readMore(result, range);
+            if ("error" in answer) setError(answer.error);
+            setBusy(false);
+          }}
+          className={`${button.secondary} gap-2 disabled:cursor-default`}
+        >
+          {busy && <span className="ui-spinner" aria-hidden />}
+          Check {Math.min(batch, unchecked)} more
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -442,7 +742,7 @@ function PendingRow({
     <span className="flex min-w-0 items-center gap-2 text-copy">
       <span className="ui-spinner shrink-0" aria-hidden />
       <span className="truncate">
-        Reading {reviews.toLocaleString("en-US")} reviews…
+        Checking {reviews.toLocaleString("en-US")} reviews…
       </span>
     </span>
   ) : (
@@ -609,7 +909,7 @@ export function MixCard({
       {stats.partial && stats.coverageStart && (
         <p className="text-muted">
           <PartialMark /> Only reviews since {shortDate(stats.coverageStart)}{" "}
-          were read: this business gets more than {reviewsPulled} reviews in{" "}
+          were checked: this business gets more than {reviewsPulled} reviews in{" "}
           {label}.
         </p>
       )}
@@ -617,27 +917,9 @@ export function MixCard({
   );
 }
 
-function topFor(
-  stats: LeadStats,
-  type: BusinessType,
-  complaint: { id: string; name: string; short: string } | null,
-) {
-  if (complaint)
-    return {
-      name: complaint.name,
-      short: complaint.short,
-      count: complaintCount(stats, complaint.id),
-    };
-  const p = pitchTheme(stats.themes, type);
-  if (p) return { name: p.theme.name, short: p.theme.short, count: p.count };
-  const any = stats.themes.themes.find((t) => t.count > 0);
-  return any ? { name: any.name, short: any.short, count: any.count } : null;
-}
-
 function Row({
   position,
   ranked,
-  type,
   href,
   label,
   now,
@@ -647,7 +929,6 @@ function Row({
 }: {
   position: number;
   ranked: RankedLead;
-  type: BusinessType;
   href: string;
   label: string;
   now: Date;
@@ -655,27 +936,50 @@ function Row({
   reviewsPulled: number;
   city: string;
 }) {
-  const { lead, stats } = ranked;
-  const b = lead.business;
-  const top = topFor(stats, type, complaint);
+  const { lead: lead_, stats } = ranked;
+  const b = lead_.business;
   const withText = stats.badWithText.length;
-  const quotes = top
-    ? quotesForTheme(
+  const allowed = allowedNames([b.name, city]);
+  // With a complaint filter on, the column shows that complaint. Otherwise the top complaint, when one clearly leads.
+  const lead = complaint
+    ? { kind: "filter" as const, count: complaintCount(stats, complaint.id) }
+    : topComplaint(stats.themes.themes);
+  const tiePick =
+    lead?.kind === "tie"
+      ? (lead.themes.find((x) => x.pitch) ?? lead.themes[0])
+      : null;
+  const tiedWith =
+    lead?.kind === "tie" ? lead.themes.filter((x) => x !== tiePick) : [];
+  const shown =
+    complaint && lead?.kind === "filter" && lead.count > 0
+      ? { name: complaint.name, short: complaint.short, count: lead.count }
+      : lead?.kind === "one"
+        ? lead.theme
+        : tiePick;
+  const quotes = shown
+    ? quotesWithMatch(
         stats.badWithText,
-        lead.labels,
-        lead.evidence,
-        top.name,
-        allowedNames([b.name, city]),
+        lead_.labels,
+        lead_.evidence,
+        shown.name,
+        allowed,
       )
     : [];
-  const hasTop = stats.enough && top !== null && top.count > 0;
-  const complaintText = !stats.enough
-    ? "Not enough bad reviews"
-    : hasTop
-      ? top!.short
-      : complaint
+  const tone = stats.enough ? "text-ink" : "text-muted";
+  // The same complaint as one line, for the phone card.
+  const complaintLine = shown
+    ? `${shown.short} · ${shown.count} of ${withText}`
+    : stats.bad === 0
+      ? "No bad reviews"
+      : complaint && lead?.kind === "filter"
         ? "Not mentioned"
         : "No common complaint";
+  const tooFew = !stats.enough && (
+    <p className="text-muted">
+      Only {stats.bad} bad {stats.bad === 1 ? "review" : "reviews"} in the last{" "}
+      {label}, so not enough for an honest pitch.
+    </p>
+  );
 
   const delta = ratingDelta(b.rating, stats.rating);
   const ratingCell = (
@@ -738,32 +1042,63 @@ function Row({
     </HoverCard>
   );
 
-  const complaintCell = hasTop ? (
+  const complaintCell = shown ? (
     <HoverCard
       width={300}
       className="max-w-full min-w-0"
       card={
-        <DetailCard title={top!.name}>
+        <DetailCard title={shown.name}>
           <p>
-            In {top!.count} of {withText} bad reviews, last {label}.
+            In {shown.count} of {withText} bad reviews, last {label}.
           </p>
+          {tiedWith.length > 0 && (
+            <p>
+              Tied with{" "}
+              {tiedWith.map((x) => x.name.toLowerCase()).join(" and ")}, also in{" "}
+              {shown.count}.
+            </p>
+          )}
+          {tooFew}
           {quotes.map((q) => (
-            <p key={q} className="text-muted">
-              “{q}”
+            <p key={q.text} className="text-muted">
+              “<Marked text={q.text} matched={q.matched} />”
             </p>
           ))}
         </DetailCard>
       }
     >
       <span className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
-        <span className="text-body truncate text-ink">{top!.short}</span>
+        <span className={`text-body truncate ${tone}`}>{shown.short}</span>
         <span className="figures text-small shrink-0 text-muted">
-          {top!.count} of {withText}
+          {shown.count} of {withText}
         </span>
       </span>
     </HoverCard>
+  ) : lead?.kind === "none" ? (
+    <HoverCard
+      width={280}
+      className="max-w-full min-w-0"
+      card={
+        <DetailCard title="No common complaint">
+          <p>
+            {lead.distinct} different complaints, each in 1 of {withText} bad
+            reviews, last {label}.
+          </p>
+        </DetailCard>
+      }
+    >
+      <span className="text-body block truncate text-muted">
+        No common complaint
+      </span>
+    </HoverCard>
   ) : (
-    <span className="text-body block truncate text-muted">{complaintText}</span>
+    <span className="text-body block truncate text-muted">
+      {stats.bad === 0
+        ? "No bad reviews"
+        : complaint
+          ? "Not mentioned"
+          : "No common complaint"}
+    </span>
   );
 
   const repliedCell =
@@ -836,15 +1171,7 @@ function Row({
             {stats.partial && <PartialMark />}
           </div>
           <div className="text-small mt-1 flex items-baseline justify-between gap-3 pl-5">
-            <span className="min-w-0 truncate text-copy">
-              {complaintText}
-              {hasTop && (
-                <span className="text-muted">
-                  {" "}
-                  · {top!.count} of {withText}
-                </span>
-              )}
-            </span>
+            <span className="min-w-0 truncate text-copy">{complaintLine}</span>
             <Chevron />
           </div>
         </div>

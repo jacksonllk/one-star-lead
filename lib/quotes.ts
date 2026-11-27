@@ -42,6 +42,63 @@ export function quoteFor(review: Review, matched?: string): string {
 }
 
 /**
+ * A bad review's words for the business page, in English when Google translated it, without any sentence that seems to
+ * name a person (lib/names.ts). Empty when every sentence does.
+ */
+export function reviewWords(review: Review, allowed: Set<string>): string {
+  return sentences(review.textEnglish ?? review.text)
+    .filter((s) => !namesSomeone(s, allowed))
+    .join(" ");
+}
+
+/**
+ * An owner's reply for the business page, without a greeting to the reviewer ("Hi Sarah,") and without any sentence that
+ * seems to name a person. Empty when nothing is left.
+ */
+export function replyWords(reply: string, allowed: Set<string>): string {
+  const body = reply.replace(/^\s*(hi|hello|hey|dear|thanks|thank you)\s+[A-Z][\w'.-]*\s*[,!.:-]\s*/i, "");
+  return sentences(body)
+    .filter((s) => !namesSomeone(s, allowed))
+    .join(" ");
+}
+
+/**
+ * Where the words that put a review in a group sit in the text shown: [start, end], or null when they are not in it.
+ * The saved match comes from a normalised copy of the review ("charged me $557", "rip off"), so punctuation and spaces
+ * between its words may differ in the original ("rip-off").
+ */
+export function findMatch(text: string, matched: string | undefined): [number, number] | null {
+  if (!matched) return null;
+  const words = matched.split(/\s+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (words.length === 0) return null;
+  const m = new RegExp(words.join("[^A-Za-z0-9$£€]+"), "i").exec(text);
+  return m ? [m.index, m.index + m[0].length] : null;
+}
+
+/** Up to `count` quotes for one theme, each with the words that matched it, for showing them in bold. */
+export function quotesWithMatch(
+  reviews: Review[],
+  labels: Record<string, string[]>,
+  evidence: Record<string, Record<string, string>>,
+  theme: string,
+  allowed: Set<string>,
+  count = 2,
+): { text: string; matched: string | undefined }[] {
+  const seen = new Set<string>();
+  const out: { text: string; matched: string | undefined }[] = [];
+  for (const r of reviews) {
+    if (out.length >= count) break;
+    if (!labels[r.id]?.includes(theme)) continue;
+    const matched = evidence[r.id]?.[theme];
+    const text = quoteFor(r, matched);
+    if (seen.has(text) || namesSomeone(text, allowed)) continue;
+    seen.add(text);
+    out.push({ text, matched });
+  }
+  return out;
+}
+
+/**
  * Up to `count` quotes for one theme, from the reviews labelled with it, newest first. A quote that seems to name a
  * person is skipped (lib/names.ts). `allowed` holds the business and city name words.
  */

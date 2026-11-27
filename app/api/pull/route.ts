@@ -6,6 +6,7 @@
  */
 import { chooseClassifier } from "@/lib/classifier";
 import { RetryLater } from "@/lib/queue";
+import { wantedIndexes } from "@/lib/range";
 import {
   businessKeys,
   pullLead,
@@ -69,6 +70,9 @@ export async function POST(request: Request) {
   const search = await loadSavedSearch(store, owner, business, city);
   const kept = search?.kept.find((k) => k.index === index);
   if (!search || search.id !== searchId || !kept) return answer({ gone: true });
+  // Only a business the user asked to read is read, so no request can spend credits outside the batches they chose.
+  if (!wantedIndexes(search).includes(index))
+    return Response.json({ error: "Not asked for." }, { status: 403 });
 
   const already = await loadLead(store, owner, search, kept);
   if (already) return answer(already);

@@ -97,7 +97,7 @@ function StatusLine({ status }: { status: SearchStatus | null }) {
         />
       )}
       <span className="figures truncate">
-        {status.reading ? "Reading" : "In line"} · {status.done} of{" "}
+        {status.reading ? "Checking" : "In line"} · {status.done} of{" "}
         {status.total}
       </span>
     </span>

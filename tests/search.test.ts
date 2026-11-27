@@ -4,7 +4,7 @@ import { keywordClassifier } from "@/lib/classifier";
 import { namesSomeone } from "@/lib/names";
 import { readPraise } from "@/lib/praise";
 import { MAX_QUOTE_WORDS, quoteFor, quotesForTheme } from "@/lib/quotes";
-import { createSampleApi } from "@/lib/sample-data";
+import { createSampleApi, SAMPLE_BUSINESSES } from "@/lib/sample-data";
 import { findBusinesses, isCurrentSearch, isSavedLead, leadKey, pullLead, runSearch, searchKey, splitReviews } from "@/lib/search";
 import { loadEntries, loadLead, loadSavedSearch, loadSearchResult, saveEntries, saveLead, saveSearch } from "@/lib/search-store";
 import { keepFor } from "@/lib/owner";
@@ -23,11 +23,13 @@ describe("a whole search on sample data", () => {
     const result = await run("plumbers", "Austin, TX");
     expect(result.typeId).toBe("home-services");
     expect(result.listed).toBe(true);
-    expect(result.leads.length).toBe(result.kept.length);
-    expect(result.kept.length + result.skipped.length).toBe(20);
+    expect(result.kept.length + result.skipped.length).toBe(SAMPLE_BUSINESSES);
     expect(result.kept.map((k) => k.index)).toEqual(result.kept.map((_, i) => i + 1));
-    expect(result.leads.map((l) => l.index)).toEqual([...result.leads.map((l) => l.index)].sort((a, b) => a - b));
-    expect(result.skipped.map((s) => s.reason).sort()).toEqual(["closed", "same_website", "too_few_reviews", "too_many_reviews"]);
+    expect(result.skipped.map((s) => s.reason).sort()).toEqual(["closed", "same_website"]);
+    // The first batch: 20 businesses inside the starting range, in Google's order. The chain-sized one is left out.
+    const inRangeKept = result.kept.filter((k) => k.business.reviewCount >= 10 && k.business.reviewCount <= 3000);
+    expect(result.wanted).toEqual(inRangeKept.slice(0, 20).map((k) => k.index));
+    expect(result.leads.map((l) => l.index)).toEqual(result.wanted);
     expect(result.failed).toEqual([]);
   });
 
@@ -95,7 +97,7 @@ describe("reading businesses one at a time", () => {
     const result = (await loadSearchResult(store, "local", " Plumbers", "austin, tx"))!;
     expect(result.leads.map((l) => l.index)).toEqual([1]);
     expect(result.failed).toEqual([2]);
-    expect(pendingBusinesses(result).map((k) => k.index)).toEqual(search.kept.slice(2).map((k) => k.index));
+    expect(pendingBusinesses(result).map((k) => k.index)).toEqual(search.wanted!.slice(2));
   });
 
   it("never mixes in businesses saved by an earlier run of the same search", async () => {
@@ -104,7 +106,7 @@ describe("reading businesses one at a time", () => {
     expect(leadKey(search.id, 1)).not.toBe(leadKey("an-earlier-run", 1));
     const result = (await loadSearchResult(store, "local", "plumbers", "Austin, TX"))!;
     expect(result.failed).toEqual([]);
-    expect(pendingBusinesses(result)).toHaveLength(search.kept.length);
+    expect(pendingBusinesses(result)).toHaveLength(search.wanted!.length);
   });
 });
 

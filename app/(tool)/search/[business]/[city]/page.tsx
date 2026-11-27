@@ -64,6 +64,7 @@ async function Results({
       sample={sampleDataOn()}
       minReviews={settings.minReviews}
       maxReviews={settings.maxReviews}
+      readBatch={settings.readBatch}
       senderName={settings.senderName}
     />
   );

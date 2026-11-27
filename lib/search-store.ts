@@ -4,8 +4,12 @@
  * sidebar list are saved under their own keys, so two businesses that finish at once never overwrite each other.
  * How long things are kept: until deleted on a self-hosted copy, a day on a public demo (keepFor).
  */
+import { usesKeywords } from "./classifier";
 import { createScrapeApi, type ScrapeApi } from "./context";
+import { labelByKeywords } from "./keywords";
+import { businessTypeById } from "./themes";
 import { keepFor, SHARE_READS_SECONDS } from "./owner";
+import { nextToRead, wantedIndexes, type ReviewRange } from "./range";
 import { dueForRemoval, parseEntries, type SearchEntry } from "./recent";
 import { createSampleApi, sampleDataOn } from "./sample-data";
 import {
@@ -23,6 +27,7 @@ import {
   type SavedSearch,
   type SearchResult,
 } from "./search";
+import { handledIndexes } from "./stats";
 import type { Store } from "./store/types";
 
 /** The API this copy calls: made-up sample data, or the server's own key. Null with the message to show when neither is set. */
@@ -169,7 +174,11 @@ export async function loadLead(
   return null;
 }
 
-/** The saved search with every business read so far. */
+/**
+ * The saved search with every business read so far, the same way loadLead finds one. A business not asked for yet
+ * still shows when another search of the owner's read it, because that costs nothing. Two batch reads cover a search
+ * of any size: this run's own copies, then the owner's copies for the rest.
+ */
 export async function loadSearchResult(
   store: Store,
   owner: string,
@@ -178,17 +187,81 @@ export async function loadSearchResult(
 ): Promise<SearchResult | null> {
   const search = await loadSavedSearch(store, owner, business, city);
   if (!search) return null;
-  const saved = await Promise.all(
-    search.kept.map((k) => loadLead(store, owner, search, k)),
+  const own = await store.getMany<unknown>(
+    search.kept.map((k) => leadKey(search.id, k.index)),
   );
   const leads: LeadResult[] = [];
   const failed: number[] = [];
-  saved.forEach((value, i) => {
-    if (!value) return;
-    if ("lead" in value) leads.push(value.lead);
-    else failed.push(search.kept[i].index);
+  const missing: KeptBusiness[] = [];
+  search.kept.forEach((k, i) => {
+    const value = own[i];
+    if (!isSavedLead(value)) missing.push(k);
+    else if ("lead" in value)
+      leads.push({ ...value.lead, index: k.index, business: k.business });
+    else failed.push(k.index);
   });
+  if (!search.fresh && missing.length > 0) {
+    const copies = await store.getMany<unknown>(
+      missing.map(
+        (k) => businessKeys(owner, search.typeId, k.business.placeId)[0],
+      ),
+    );
+    missing.forEach((k, i) => {
+      const value = copies[i];
+      if (isSavedLead(value) && "lead" in value)
+        leads.push({ ...value.lead, index: k.index, business: k.business });
+    });
+  }
+  leads.sort((a, b) => a.index - b.index);
+  // Keyword labels cost nothing to work out again, so saved businesses always use the current themes.json: a better
+  // keyword list applies to every saved search without checking any business again. Model labels stay as saved.
+  if (usesKeywords()) {
+    const type = businessTypeById(search.typeId);
+    for (const lead of leads) {
+      const { labels, evidence } = labelByKeywords(
+        lead.badReviews.filter((r) => r.text.trim() !== ""),
+        type,
+      );
+      lead.labels = labels;
+      lead.evidence = evidence;
+    }
+  }
   return { ...search, leads, failed };
+}
+
+/**
+ * "Read the next": adds the next `count` businesses inside `range`, in Google's order, to the ones the search reads.
+ * Returns their indexes, which are empty when none are left. Null when the search is gone, ran again, or was saved
+ * before searches kept their whole list.
+ */
+export async function askToRead(
+  store: Store,
+  owner: string,
+  target: { business: string; city: string; searchId: string },
+  range: ReviewRange,
+  count: number,
+): Promise<number[] | null> {
+  const search = await loadSavedSearch(
+    store,
+    owner,
+    target.business,
+    target.city,
+  );
+  if (!search || search.id !== target.searchId || !search.wanted) return null;
+  const result = await loadSearchResult(
+    store,
+    owner,
+    target.business,
+    target.city,
+  );
+  if (!result) return null;
+  const next = nextToRead(search.kept, handledIndexes(result), range, count);
+  if (next.length > 0)
+    await saveSearch(store, owner, {
+      ...search,
+      wanted: [...search.wanted, ...next],
+    });
+  return next;
 }
 
 /**
@@ -253,9 +326,10 @@ async function removeSearch(
     entry.business,
     entry.city,
   );
+  // Only businesses asked for have a copy of this run's own.
   if (search)
-    for (const k of search.kept)
-      await store.delete(leadKey(search.id, k.index));
+    for (const index of wantedIndexes(search))
+      await store.delete(leadKey(search.id, index));
   for (const key of searchKeys(owner, entry.business, entry.city))
     await store.delete(key);
 }

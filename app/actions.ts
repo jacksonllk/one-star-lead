@@ -12,8 +12,10 @@ import {
   restoreEntry,
 } from "@/lib/recent";
 import { resolvePlace, type Place } from "@/lib/places";
+import type { ReviewRange } from "@/lib/range";
 import { findBusinesses } from "@/lib/search";
 import {
+  askToRead,
   chooseScrapeApi,
   findSameResults,
   loadEntries,
@@ -153,6 +155,33 @@ export async function refreshSearch(
     console.error("[one-star-lead] refresh failed", error);
     return { error: "Refresh failed. Try again in a minute." };
   }
+}
+
+/**
+ * "Read the next" on the results page: adds the next batch inside the user's review range to the businesses the search
+ * reads. The page then reads them through app/api/pull, like the first batch. This action calls no API.
+ */
+export async function readNext(
+  target: { business: string; city: string; searchId: string },
+  range: ReviewRange,
+): Promise<{ indexes: number[] } | { error: string }> {
+  const store = getStore().store;
+  const owner = await currentOwner();
+  const valid =
+    Number.isInteger(range.min) &&
+    range.min >= 0 &&
+    (range.max === null || (Number.isInteger(range.max) && range.max >= range.min));
+  if (!store || !owner || !valid) return { error: "Reading more failed. Try again." };
+  const indexes = await askToRead(
+    store,
+    owner,
+    target,
+    range,
+    loadSettings().readBatch,
+  );
+  return indexes === null
+    ? { error: "This search changed. Reload the page." }
+    : { indexes };
 }
 
 type Target = { business: string; city: string };

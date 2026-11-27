@@ -3,6 +3,7 @@
  * Computed from the saved reviews, in the browser or on the server, so changing the period never calls the API.
  * Bad = 1 or 2 stars, neutral = 3, good = 4 or 5.
  */
+import { wantedIndexes } from "./range";
 import { isRecent } from "./filter";
 import { countThemes, type ThemeCounts } from "./pitch";
 import { namesSomeone } from "./names";
@@ -116,10 +117,20 @@ export function leadStats(lead: LeadResult, type: BusinessType, now: Date, month
   };
 }
 
-/** The businesses whose reviews are neither read nor failed yet, in Google's order. */
+/** The businesses the user asked to read whose reviews are neither read nor failed yet, in Google's order. */
 export function pendingBusinesses(result: SearchResult): KeptBusiness[] {
   const done = new Set([...result.leads.map((l) => l.index), ...result.failed]);
-  return result.kept.filter((k) => !done.has(k.index));
+  const wanted = new Set(wantedIndexes(result));
+  return result.kept.filter((k) => wanted.has(k.index) && !done.has(k.index));
+}
+
+/** Every business asked for, read, or failed: none of these is read again by "Read the next". */
+export function handledIndexes(result: SearchResult): Set<number> {
+  return new Set([
+    ...wantedIndexes(result),
+    ...result.leads.map((l) => l.index),
+    ...result.failed,
+  ]);
 }
 
 /**

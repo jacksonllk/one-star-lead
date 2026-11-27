@@ -3,8 +3,9 @@
  * so a shape change is a one-file fix.
  * Shapes: context-dev-docs/pages/scrape/prebuilt-parsers/google-maps.md and google-maps-reviews.md.
  *
- * Reviewer data never leaves this file: `user`, `link`, `media`, `details` and the owner's reply text are dropped
- * here, before anything is cached or shown. Owner replies can contain a phone number or an email.
+ * Reviewer data never leaves this file: `user`, `link`, `media` and `details` are dropped here, before anything is
+ * cached or shown. The owner's reply text is kept for the private view (27 Nov, Jackson OK). It can contain the
+ * business's phone or email, so the share view and the public demo never show it.
  */
 import type { Business, Review } from "./types";
 
@@ -61,15 +62,40 @@ export function toBusinesses(parsed: ParsedOutput): Business[] {
   return businesses;
 }
 
+/**
+ * A reply's relative date ("16 hours ago", "a week ago", "3 months ago") as an approximate day, counted back from `now`,
+ * with how precise it is. Google gives replies no exact date (google-maps-reviews.md). Null for anything else.
+ */
+export function replyWhen(
+  relative: unknown,
+  now: Date,
+): { date: string; precision: "day" | "week" | "month" | "year" } | null {
+  if (typeof relative !== "string") return null;
+  const m = /^(a|an|\d+)\s+(minute|hour|day|week|month|year)s?\s+ago$/i.exec(relative.trim());
+  if (!m) return null;
+  const n = /^\d+$/.test(m[1]) ? Number(m[1]) : 1;
+  const unit = m[2].toLowerCase();
+  const d = new Date(now);
+  if (unit === "minute") d.setUTCMinutes(d.getUTCMinutes() - n);
+  else if (unit === "hour") d.setUTCHours(d.getUTCHours() - n);
+  else if (unit === "day") d.setUTCDate(d.getUTCDate() - n);
+  else if (unit === "week") d.setUTCDate(d.getUTCDate() - 7 * n);
+  else if (unit === "month") d.setUTCMonth(d.getUTCMonth() - n);
+  else d.setUTCFullYear(d.getUTCFullYear() - n);
+  const precision =
+    unit === "minute" || unit === "hour" || unit === "day" ? "day" : (unit as "week" | "month" | "year");
+  return { date: d.toISOString().slice(0, 10), precision };
+}
+
 /** Reviews from a `google-maps-reviews` pull. Only the fields in `Review` survive. */
-export function toReviews(parsed: ParsedOutput): Review[] {
+export function toReviews(parsed: ParsedOutput, now: Date = new Date()): Review[] {
   const reviews = dataOf(parsed, "google-maps-reviews").reviews;
   if (!Array.isArray(reviews)) return [];
   const out: Review[] = [];
   for (const r of reviews as Record<string, unknown>[]) {
     const id = str(r.id);
     if (!id) continue;
-    const response = r.response as { snippet?: unknown } | undefined;
+    const response = r.response as { snippet?: unknown; date?: unknown } | undefined;
     out.push({
       id,
       rating: num(r.rating),
@@ -78,6 +104,8 @@ export function toReviews(parsed: ParsedOutput): Review[] {
       textEnglish: str(r.translatedSnippet),
       language: str(r.language),
       ownerReplied: typeof response?.snippet === "string" && response.snippet.trim() !== "",
+      ownerReply: typeof response?.snippet === "string" && response.snippet.trim() !== "" ? response.snippet.trim() : null,
+      ownerReplyWhen: response ? replyWhen(response.date, now) : null,
     });
   }
   return out;

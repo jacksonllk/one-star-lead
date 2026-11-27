@@ -21,6 +21,7 @@ export type SearchViewProps = {
   sample: boolean;
   minReviews: number;
   maxReviews: number;
+  readBatch: number;
   senderName: string;
 };
 
@@ -50,6 +51,8 @@ export function SearchView(props: SearchViewProps) {
         reviewsPulled={props.reviewsPulled}
         senderName={props.senderName}
         title={props.title}
+        minReviews={props.minReviews}
+        maxReviews={props.maxReviews}
       />
     );
   }
@@ -74,8 +77,8 @@ export function SearchView(props: SearchViewProps) {
           <h1 className={`${text.title} truncate`}>{kept.business.name}</h1>
           <p className={`${text.body} mt-3`}>
             {failed
-              ? "This business's reviews could not be read. Run the search again to try once more."
-              : "Reading this business's reviews…"}
+              ? "This business's reviews could not be checked. Run the search again to try once more."
+              : "Checking this business's reviews…"}
           </p>
           {!failed && <div className="ui-skeleton mt-6 h-72 rounded-[8px]" />}
         </div>
@@ -92,6 +95,7 @@ export function SearchView(props: SearchViewProps) {
       sample={props.sample}
       minReviews={props.minReviews}
       maxReviews={props.maxReviews}
+      readBatch={props.readBatch}
       reading={reading}
       title={props.title}
     />

@@ -6,15 +6,20 @@ type Entry = { json: string; expiresAt: number | null };
 export function createMemoryStore(): Store {
   const entries = new Map<string, Entry>();
 
+  async function get<T>(key: string): Promise<T | null> {
+    const entry = entries.get(prefixed(key));
+    if (!entry) return null;
+    if (entry.expiresAt !== null && entry.expiresAt <= Date.now()) {
+      entries.delete(prefixed(key));
+      return null;
+    }
+    return JSON.parse(entry.json) as T;
+  }
+
   return {
-    async get<T>(key: string) {
-      const entry = entries.get(prefixed(key));
-      if (!entry) return null;
-      if (entry.expiresAt !== null && entry.expiresAt <= Date.now()) {
-        entries.delete(prefixed(key));
-        return null;
-      }
-      return JSON.parse(entry.json) as T;
+    get,
+    async getMany<T>(keys: string[]) {
+      return Promise.all(keys.map((key) => get<T>(key)));
     },
     async set(key, value, options) {
       entries.set(prefixed(key), {

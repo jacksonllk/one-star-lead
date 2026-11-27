@@ -52,6 +52,17 @@ const PREFIXES = [
   "Redwood",
   "Silverline",
 ];
+const AREAS = ["", "West", "East", "South"];
+
+/**
+ * Businesses in a made-up search, like a real Maps search that returns well over 20 (160 to 187 for plumbers in Austin).
+ * Names repeat the prefixes with an area: "Northside West Plumbers".
+ */
+export const SAMPLE_BUSINESSES = 48;
+const sampleName = (i: number) =>
+  [PREFIXES[i % PREFIXES.length], AREAS[Math.floor(i / PREFIXES.length)]]
+    .filter(Boolean)
+    .join(" ");
 
 /** Invented review sentences for each theme in themes.json. Each one contains a phrase the built-in classifier knows. */
 /** Made-up good reviews long enough to read for praise (lib/praise.ts). No names, like the real quotes shown. */
@@ -161,18 +172,22 @@ function searchResults(query: string) {
   const [typed, city = "Sampleton"] = query.split(" in ");
   const word = businessWord(typed);
   const random = seeded(query.toLowerCase());
-  return PREFIXES.map((prefix, i) => {
+  return Array.from({ length: SAMPLE_BUSINESSES }, (_, i) => {
+    const prefix = sampleName(i);
     const id = `ChIJsample${i}${Math.floor(random() * 1e6)}`;
     const domain = `${prefix.toLowerCase().replace(/[^a-z]+/g, "")}-${word.toLowerCase().replace(/[^a-z]+/g, "")}.example`;
-    // One tiny business, one chain-sized one (both skipped), and one busy one whose newest reviews do not reach back 2 years.
+    // Two tiny businesses and two chain-sized ones (outside the starting range unless it changes), one with 12 reviews
+    // (inside it), and one busy one whose newest reviews do not reach back 2 years.
     const reviews =
       i === 5
         ? 12
-        : i === 9
-          ? 9200
-          : i === 11
-            ? 2400
-            : 40 + Math.floor(random() * 700);
+        : i === 9 || i === 31
+          ? 9200 - i * 100
+          : i === 25 || i === 40
+            ? 4 + (i % 5)
+            : i === 11
+              ? 2400
+              : 40 + Math.floor(random() * 700);
     return {
       place_id: id,
       name: `${prefix} ${word}`,

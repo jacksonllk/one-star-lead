@@ -9,6 +9,14 @@ export function contextDevLink(spot: LinkSpot): string {
   return `https://context.dev/?utm_source=one-star-lead&utm_medium=${spot}&utm_campaign=open-source`;
 }
 
+/**
+ * A business on Google Maps, by its place ID. Google's Maps URLs format needs no key ("You don't need a Google API key
+ * to use Maps URLs", developers.google.com/maps/documentation/urls). The name is used only if the ID is not found.
+ */
+export function mapsLink(b: { name: string; placeId: string }): string {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(b.name)}&query_place_id=${encodeURIComponent(b.placeId)}`;
+}
+
 /** The address of a search's results page: /search/{business}/{city}. Business n adds /{n}. */
 export function resultsPath(business: string, city: string): string {
   return `/search/${encodeURIComponent(business.trim())}/${encodeURIComponent(city.trim())}`;

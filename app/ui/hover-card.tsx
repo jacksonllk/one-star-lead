@@ -151,7 +151,8 @@ export function HoverCard({
   return (
     <span
       ref={anchor}
-      className={`inline-flex ${className}`}
+      // The pointer tells people there is more to see here.
+      className={`inline-flex cursor-pointer ${className}`}
       onPointerDown={(e) => (touch.current = e.pointerType === "touch")}
       onPointerEnter={(e) => e.pointerType !== "touch" && show()}
       onPointerLeave={(e) => e.pointerType !== "touch" && hide()}

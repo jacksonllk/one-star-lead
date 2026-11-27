@@ -47,6 +47,17 @@ export function createFileStore(path: string): Store {
       if (entry.expiresAt !== null && entry.expiresAt <= Date.now()) return null;
       return entry.value as T;
     },
+    // One read of the file for all keys: a search page loads every business of a search at once.
+    async getMany<T>(keys: string[]) {
+      await queue;
+      const data = await load();
+      return keys.map((key) => {
+        const entry = data[prefixed(key)];
+        if (!entry) return null;
+        if (entry.expiresAt !== null && entry.expiresAt <= Date.now()) return null;
+        return entry.value as T;
+      });
+    },
     async set(key, value, options) {
       const entry: Entry = {
         value: JSON.parse(JSON.stringify(value)),

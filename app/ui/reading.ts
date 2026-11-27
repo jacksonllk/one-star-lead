@@ -2,12 +2,15 @@
 
 /**
  * Reads businesses in the background for every search opened in this browser tab, like a chat app that keeps
- * answering while you open another chat. 2 at a time across all searches (new Free context.dev accounts allow 2
- * requests at once), fewest reviews first within a search. Each one goes through app/api/pull. The sidebar shows each
- * search's status from here, and a search that finishes while you look at another one gets an unread dot.
+ * answering while you open another chat. Only the businesses the user asked for are read: the first batch, then each
+ * "Read the next" batch (readMore). 2 at a time across all searches (new Free context.dev accounts allow 2 requests at
+ * once), fewest reviews first within a batch. Each one goes through app/api/pull. The sidebar shows each search's
+ * status from here, and a search that finishes while you look at another one gets an unread dot.
  */
 import { useEffect, useSyncExternalStore } from "react";
+import { readNext } from "@/app/actions";
 import type { PullAnswer } from "@/app/api/pull/route";
+import { wantedIndexes, type ReviewRange } from "@/lib/range";
 import type { KeptBusiness, SearchResult } from "@/lib/search";
 import { businessWords, cityWords } from "@/lib/search-words";
 import { pendingBusinesses } from "@/lib/stats";
@@ -61,29 +64,72 @@ function update(key: string, change: (t: Tracked) => Tracked) {
   emit();
 }
 
+/** Queues every business of the search that was asked for and is not read, queued or being read. Fewest reviews first. */
+function queueUnread(key: string) {
+  const t = searches.get(key);
+  if (!t) return;
+  const queued = new Set(
+    jobs.filter((j) => j.key === key).map((j) => j.kept.index),
+  );
+  const pending = pendingBusinesses(t.result)
+    .filter((k) => !queued.has(k.index) && !t.reading.includes(k.index))
+    .sort((a, b) => a.business.reviewCount - b.business.reviewCount);
+  for (const kept of pending)
+    jobs.push({ key, searchId: t.result.id, kept, waits: 0 });
+}
+
 /** Starts reading a search's unread businesses, unless this run is already being read. A refreshed run replaces the old one. */
 function track(result: SearchResult) {
   const key = wordsKey(result);
   const current = searches.get(key);
   if (current && current.result.id === result.id) {
-    // The server copy may hold businesses another tab read meanwhile.
-    if (
+    // The server copy may hold businesses another tab read, or a batch another tab asked for, meanwhile.
+    const moreRead =
       result.leads.length + result.failed.length >
-      current.result.leads.length + current.result.failed.length
-    )
+      current.result.leads.length + current.result.failed.length;
+    const moreWanted =
+      wantedIndexes(result).length > wantedIndexes(current.result).length;
+    if (moreRead || moreWanted) {
       update(key, (t) => ({ ...t, result: { ...result } }));
+      queueUnread(key);
+      pump();
+    }
     return;
   }
   searches.set(key, { result, reading: [], unseen: false });
   for (let i = jobs.length - 1; i >= 0; i--)
     if (jobs[i].key === key) jobs.splice(i, 1);
-  const pending = pendingBusinesses(result).sort(
-    (a, b) => a.business.reviewCount - b.business.reviewCount,
-  );
-  for (const kept of pending)
-    jobs.push({ key, searchId: result.id, kept, waits: 0 });
+  queueUnread(key);
   emit();
   pump();
+}
+
+/**
+ * "Read the next": asks the server for the next batch inside `range`, then reads it. Resolves to how many businesses
+ * were added (0 when none are left), or an error message to show.
+ */
+export async function readMore(
+  result: SearchResult,
+  range: ReviewRange,
+): Promise<{ added: number } | { error: string }> {
+  const answer = await readNext(
+    { business: result.business, city: result.city, searchId: result.id },
+    range,
+  ).catch(() => ({ error: "Reading more failed. Try again." }));
+  if ("error" in answer) return answer;
+  const key = wordsKey(result);
+  if (answer.indexes.length > 0 && searches.get(key)?.result.id === result.id) {
+    update(key, (t) => ({
+      ...t,
+      result: {
+        ...t.result,
+        wanted: [...wantedIndexes(t.result), ...answer.indexes],
+      },
+    }));
+    queueUnread(key);
+    pump();
+  }
+  return { added: answer.indexes.length };
 }
 
 /** Stops reading a deleted search. Reads already sent still finish on the server. */
@@ -221,7 +267,7 @@ export function useSearchStatus(s: {
   useVersion();
   const t = searches.get(wordsKey(s));
   if (!t) return null;
-  const total = t.result.kept.length;
+  const total = wantedIndexes(t.result).length;
   const pending = pendingBusinesses(t.result).length;
   return {
     total,

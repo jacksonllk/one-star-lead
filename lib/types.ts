@@ -20,7 +20,8 @@ export type Business = {
 
 /**
  * One review, with every reviewer field removed.
- * Kept: rating, date, text, language and whether the owner replied. Never: the reviewer, the review link, photos or the reply text.
+ * Kept: rating, date, text, language, whether the owner replied, and for bad reviews the reply's text.
+ * Never: the reviewer, the review link or photos.
  */
 export type Review = {
   id: string;
@@ -32,6 +33,13 @@ export type Review = {
   textEnglish: string | null;
   language: string | null;
   ownerReplied: boolean;
+  /**
+   * The owner's reply, for bad reviews only. Shown in the private view only: the share view and the public demo never
+   * show it, because a reply can carry the business's phone or email (measurements.md). Missing on reads before 27 Nov.
+   */
+  ownerReply?: string | null;
+  /** When the owner replied, worked out from Google's relative date ("a month ago") at the time of the read. */
+  ownerReplyWhen?: { date: string; precision: "day" | "week" | "month" | "year" } | null;
 };
 
 /**

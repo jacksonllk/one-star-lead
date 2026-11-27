@@ -28,8 +28,8 @@ const OPENERS = new Set(
     .split(" "),
 );
 
-/** Verbs that follow a person's name at the start of a sentence: "Mike was", "Felix did", "Daniel came". */
-const PERSON_VERB = /^(was|is|did|does|came|comes|got|gets|showed|arrived|made|makes|fixed|fixes|explained|explains|went|took|helped|helps|answered|knew|knows|has|had|and|replaced|installed|diagnosed|worked|works|kept|walked|cleaned|found|called|responded)$/i;
+/** Verbs that follow a person's name at the start of a sentence: "Mike was", "Felix did", and in owner replies "Mike will". */
+const PERSON_VERB = /^(was|is|did|does|came|comes|got|gets|showed|arrived|made|makes|fixed|fixes|explained|explains|went|took|helped|helps|answered|knew|knows|has|had|and|replaced|installed|diagnosed|worked|works|kept|walked|cleaned|found|called|responded|will|would|can|could|reached|contacted|spoke|apologized|apologizes|tried|wanted)$/i;
 
 /**
  * True when a quote seems to name a person: a capitalised word after the first that is not in SAFE_CAPITALS and not

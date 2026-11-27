@@ -61,19 +61,27 @@ describe("reviews filter (test 2)", () => {
     expect(spanish.textEnglish).toBe("The technician arrived late and gave no notice.");
   });
 
-  it("stores no reviewer, link, photo or reply fields", () => {
+  it("stores no reviewer, link or photo fields", () => {
     for (const r of all) {
-      expect(Object.keys(r).sort()).toEqual(["id", "isoDate", "language", "ownerReplied", "rating", "text", "textEnglish"]);
+      expect(Object.keys(r).sort()).toEqual(["id", "isoDate", "language", "ownerReplied", "ownerReply", "ownerReplyWhen", "rating", "text", "textEnglish"]);
     }
     const stored = JSON.stringify(all);
-    for (const value of [FAKE_REVIEWER.name, FAKE_REVIEWER.thumbnail, FAKE_REVIEWER.link, "review-photo", "maps/reviews/synthetic", REPLY_WITH_CONTACT, "555-0199"]) {
+    for (const value of [FAKE_REVIEWER.name, FAKE_REVIEWER.thumbnail, FAKE_REVIEWER.link, "review-photo", "maps/reviews/synthetic"]) {
       expect(stored).not.toContain(value);
     }
   });
 
-  it("records that the owner replied, without the reply", () => {
+  it("drops the reply of a good review, which is only counted", () => {
+    const good = { id: "g", rating: 5, isoDate: NOW.toISOString(), text: "Great work.", textEnglish: null, language: "en", ownerReplied: true, ownerReply: "Thanks!" };
+    const [kept] = prepareReviews([good], NOW, DEFAULT_SETTINGS);
+    expect(kept.ownerReplied).toBe(true);
+    expect("ownerReply" in kept).toBe(false);
+  });
+
+  it("keeps the owner's reply on bad reviews, for the private view", () => {
     expect(all.find((r) => r.id === "review-01")!.ownerReplied).toBe(true);
-    expect(all.find((r) => r.id === "review-02")!.ownerReplied).toBe(false);
+    expect(all.find((r) => r.id === "review-01")!.ownerReply).toBe(REPLY_WITH_CONTACT);
+    expect(all.find((r) => r.id === "review-02")!.ownerReply).toBeNull();
   });
 
   it("reads the month window from settings", () => {

@@ -1,9 +1,11 @@
 /**
  * One search, in steps (spec section 4). The app runs them from the browser, so no server request waits on more
  * than one context.dev call:
- * 1. `findBusinesses`: one Maps call, then the filter. Saved as the search.
+ * 1. `findBusinesses`: one Maps call, then the filter. Saved as the search, with every business Google returned and
+ *    the first batch to read (lib/range.ts).
  * 2. `pullLead`: one business's newest reviews, kept for the last 2 years and sorted into themes. Saved per business.
- * The browser asks for each business in turn, 2 at a time (lib/queue.ts), and the list fills in as they arrive.
+ * The browser asks for each business it was asked to read, 2 at a time (app/ui/reading.ts), and the list fills in as
+ * they arrive. "Read the next" on the results page adds another batch.
  * Pages compute every stat for the period the user picks, so changing the period never calls the API.
  */
 import { randomUUID } from "node:crypto";
@@ -12,6 +14,7 @@ import type { Classifier } from "./classifier";
 import { pullNewestReviews, searchBusinesses, type ScrapeApi } from "./context";
 import { filterBusinesses, isBad, prepareReviews } from "./filter";
 import { readPraise, type PraiseQuote } from "./praise";
+import { nextToRead, wantedIndexes } from "./range";
 import { businessWords, cityWords } from "./search-words";
 import type { Evidence } from "./keywords";
 import type { Labels } from "./pitch";
@@ -66,6 +69,11 @@ export type SavedSearch = {
   /** Every business that passed the filter, in Google's order. */
   kept: KeptBusiness[];
   skipped: Skipped[];
+  /**
+   * Indexes of the businesses to read: the first batch inside the starting range, then each batch the user asks for.
+   * Missing on searches saved before 27 Nov, whose kept list was already cut to 20: all of those are read.
+   */
+  wanted?: number[];
 };
 
 /** What one business's step saves: its reviews, or the fact that they could not be read. */
@@ -153,20 +161,27 @@ export function aliasKey(
 
 /** Share of businesses two searches must have in common to count as one search: 15 of 20. */
 export const SAME_RESULTS_SHARE = 0.75;
+/**
+ * Only the top of each list counts. Whole lists of 160 to 187 differ more far down: "plumbers" and "plumbing" in Austin
+ * shared 73% of all businesses but 17 of their top 20, and unrelated searches shared none (saved lists, 25 to 27 Nov).
+ */
+export const SAME_RESULTS_TOP = 20;
 
 /**
- * True when two searches found mostly the same businesses, by Google place ID, for the same kind of business.
- * "Plumbers in Austin" and "plumbers in Austin, TX" found 17 of the same 20 (25 Nov), so they are one search.
+ * True when two searches found mostly the same businesses at the top of Google's list, by place ID, for the same kind
+ * of business. "Plumbers in Austin" and "plumbers in Austin, TX" found 16 of the same top 20, so they are one search.
  */
 export function sameResults(a: SavedSearch, b: SavedSearch): boolean {
   if (a.typeId !== b.typeId) return false;
   // Unlisted kinds share the general themes, so their words must match too: "tattoo" is not "barber".
   if (!a.listed && businessWords(a.business) !== businessWords(b.business))
     return false;
-  const fewer = Math.min(a.kept.length, b.kept.length);
+  const topA = a.kept.slice(0, SAME_RESULTS_TOP);
+  const topB = b.kept.slice(0, SAME_RESULTS_TOP);
+  const fewer = Math.min(topA.length, topB.length);
   if (fewer === 0) return false;
-  const ids = new Set(a.kept.map((k) => k.business.placeId));
-  const common = b.kept.filter((k) => ids.has(k.business.placeId)).length;
+  const ids = new Set(topA.map((k) => k.business.placeId));
+  const common = topB.filter((k) => ids.has(k.business.placeId)).length;
   return common >= Math.ceil(fewer * SAME_RESULTS_SHARE);
 }
 
@@ -218,11 +233,13 @@ export async function findBusinesses(options: {
   const found = await withRateLimit(() =>
     searchBusinesses(counter.api, business, city),
   );
-  const { kept, skipped } = filterBusinesses(found, settings);
+  const { kept: passed, skipped } = filterBusinesses(found);
   console.info(
     `[one-star-lead] search "${business} in ${city}": ${counter.total()} credits for the business list, as reported by context.dev`,
   );
 
+  // Positions count only kept businesses, so the business pages are numbered 1, 2, 3 with no gaps.
+  const kept = passed.map((business, i) => ({ index: i + 1, business }));
   return {
     version: RESULT_VERSION,
     id: randomUUID(),
@@ -232,9 +249,14 @@ export async function findBusinesses(options: {
     typeLabel: type.label,
     listed,
     createdAt: now.toISOString(),
-    // Positions count only kept businesses, so the business pages are numbered 1, 2, 3 with no gaps.
-    kept: kept.map((business, i) => ({ index: i + 1, business })),
+    kept,
     skipped,
+    wanted: nextToRead(
+      kept,
+      new Set(),
+      { min: settings.minReviews, max: settings.maxReviews },
+      settings.readBatch,
+    ),
   };
 }
 
@@ -326,8 +348,10 @@ export async function runSearch(options: {
   now?: Date;
 }): Promise<SearchResult> {
   const search = await findBusinesses(options);
+  const wanted = new Set(wantedIndexes(search));
+  const toRead = search.kept.filter((k) => wanted.has(k.index));
   const pulled = await runQueue(
-    search.kept,
+    toRead,
     (kept) => pullLead({ ...options, search, kept }),
     { concurrency: 2 },
   );
@@ -335,7 +359,7 @@ export async function runSearch(options: {
   const failed: number[] = [];
   for (const [i, result] of pulled.entries()) {
     if (result.ok) leads.push(result.value);
-    else failed.push(search.kept[i].index);
+    else failed.push(toRead[i].index);
   }
   return { ...search, leads, failed };
 }

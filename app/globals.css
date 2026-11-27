@@ -17,6 +17,9 @@
   --warn: #b54708;
   --warn-tint: #fffaeb;
   --warn-edge: #dc6803;
+  /* A chosen item and the step it leads to (business page): a light greyish blue from the ink family, not the link blue. */
+  --pick: #eef2f8;
+  --pick-edge: #d9e1ec;
 }
 
 @theme inline {
@@ -34,6 +37,8 @@
   --color-warn: var(--warn);
   --color-warn-tint: var(--warn-tint);
   --color-warn-edge: var(--warn-edge);
+  --color-pick: var(--pick);
+  --color-pick-edge: var(--pick-edge);
   --font-sans: var(--font-inter);
   /* The wordmark beside the logo only. */
   --font-brand: var(--font-outfit);

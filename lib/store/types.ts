@@ -6,6 +6,8 @@
 export interface Store {
   /** The value, or null when the key is missing or expired. */
   get<T>(key: string): Promise<T | null>;
+  /** The values of several keys in one read, in the same order. Null for each missing or expired key. */
+  getMany<T>(keys: string[]): Promise<(T | null)[]>;
   /** Saves the value. With ttlSeconds, it expires after that many seconds. */
   set<T>(key: string, value: T, options?: { ttlSeconds?: number }): Promise<void>;
   /**

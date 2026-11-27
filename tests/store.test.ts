@@ -19,6 +19,9 @@ function fakeRedis(): RedisLike {
     async get(key) {
       return live(key)?.value ?? null;
     },
+    async mget(...keys) {
+      return keys.map((key) => live(key)?.value ?? null);
+    },
     async set(key, value, options) {
       if (options?.nx && live(key)) return null;
       data.set(key, { value, until: Date.now() + (options?.ex ?? 1e9) * 1000 });
@@ -51,6 +54,13 @@ describe.each(stores)("%s store, set-if-absent", (_, make) => {
     const results = await Promise.all([1, 2, 3].map(() => store.setIfAbsent("reading:x", true, { ttlSeconds: 60 })));
     expect(results.filter(Boolean)).toHaveLength(1);
     expect(await store.get("reading:x")).toBe(true);
+  });
+
+  it("reads several keys at once, in order, with null for a missing one", async () => {
+    const store = make();
+    await store.set("a", { n: 1 });
+    await store.set("c", "three");
+    expect(await store.getMany(["a", "b", "c"])).toEqual([{ n: 1 }, null, "three"]);
   });
 
   it("lets a key be claimed again after it is deleted", async () => {

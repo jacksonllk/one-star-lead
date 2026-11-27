@@ -1,6 +1,7 @@
 /**
- * Turns the 20 search results into the businesses worth pulling reviews for (spec section 4, step 2),
- * and each business's reviews into the recent bad ones (step 4).
+ * Turns a search's results into the businesses worth reading (spec section 4, step 2), and each business's reviews
+ * into the recent bad ones (step 4). The review-count range is not applied here: the results page applies it, so the
+ * user can change it without a new search (lib/range.ts).
  */
 import type { Settings } from "./settings";
 import sharedSites from "./shared-sites.json";
@@ -45,13 +46,13 @@ export function mainCountry(businesses: Business[]): string | null {
 
 /**
  * Skips closed businesses, results in another country (a city name such as Leeds exists in the UK and the US,
- * and searches run from the US), duplicate websites (keeping the one with more reviews) and review counts out of range.
- * Keeps up to `maxBusinesses`, in the order Google returned them. Every skip has a reason.
+ * and searches run from the US) and duplicate websites (keeping the one with more reviews). Keeps every other business,
+ * in the order Google returned them. Every skip has a reason.
  */
-export function filterBusinesses(
-  businesses: Business[],
-  settings: Pick<Settings, "minReviews" | "maxReviews" | "maxBusinesses">,
-): { kept: Business[]; skipped: Skipped[] } {
+export function filterBusinesses(businesses: Business[]): {
+  kept: Business[];
+  skipped: Skipped[];
+} {
   const skipped: Skipped[] = [];
   const country = mainCountry(businesses);
   const otherCountry = (b: Business) => b.country !== null && country !== null && b.country !== country;
@@ -71,9 +72,7 @@ export function filterBusinesses(
     if (b.closed) skipped.push({ name: b.name, reason: "closed" });
     else if (otherCountry(b)) skipped.push({ name: b.name, reason: "other_country" });
     else if (domain && bestForDomain.get(domain) !== b) skipped.push({ name: b.name, reason: "same_website" });
-    else if (b.reviewCount < settings.minReviews) skipped.push({ name: b.name, reason: "too_few_reviews" });
-    else if (b.reviewCount > settings.maxReviews) skipped.push({ name: b.name, reason: "too_many_reviews" });
-    else if (kept.length < settings.maxBusinesses) kept.push(b);
+    else kept.push(b);
   }
   return { kept, skipped };
 }
@@ -96,18 +95,27 @@ export const isBad = (r: Review) => r.rating !== null && r.rating <= 2;
 
 /**
  * Keeps every review from the last 2 years, newest first, for the period stats (spec section 4).
- * Only bad reviews keep their text, cut to `reviewChars`: good and neutral ones are only counted, so their text is dropped.
+ * Only bad reviews keep their text and the owner's reply, each cut to `reviewChars`: good and neutral ones are only
+ * counted, so their text and reply are dropped.
  */
 export function prepareReviews(reviews: Review[], now: Date, settings: Pick<Settings, "reviewChars">): Review[] {
   const cut = (s: string) => (s.length > settings.reviewChars ? s.slice(0, settings.reviewChars) : s);
   return reviews
     .filter((r) => r.rating !== null && isRecent(r.isoDate, now, MAX_PERIOD_MONTHS))
     .sort((a, b) => Date.parse(b.isoDate ?? "") - Date.parse(a.isoDate ?? ""))
-    .map((r) =>
-      isBad(r)
-        ? { ...r, text: cut(r.text), textEnglish: r.textEnglish === null ? null : cut(r.textEnglish) }
-        : { ...r, text: "", textEnglish: null },
-    );
+    .map((r) => {
+      if (isBad(r))
+        return {
+          ...r,
+          text: cut(r.text),
+          textEnglish: r.textEnglish === null ? null : cut(r.textEnglish),
+          ...(r.ownerReply ? { ownerReply: cut(r.ownerReply) } : {}),
+        };
+      const { ownerReply: _reply, ownerReplyWhen: _when, ...rest } = r;
+      void _reply;
+      void _when;
+      return { ...rest, text: "", textEnglish: null };
+    });
 }
 
 /**
