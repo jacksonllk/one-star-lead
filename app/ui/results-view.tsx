@@ -542,7 +542,6 @@ export function ResultsView({
                     key={k.index}
                     business={k.business}
                     active={reading.includes(k.index)}
-                    reviews={Math.min(k.business.reviewCount, reviewsPulled)}
                   />
                 ))}
               </ol>
@@ -818,23 +817,15 @@ function RefreshLine({ result }: { result: SearchResult }) {
 }
 
 /**
- * A business whose reviews are not read yet. The 2 being read now show a spinner and how many reviews they are reading,
- * so a slow busy business explains itself. The rest say they are in line. The progress bar above counts businesses.
+ * A business whose reviews are not read yet. The 2 being read now show a spinner. The rest say they are in line.
+ * The progress bar above counts businesses.
  */
-function PendingRow({
-  business: b,
-  active,
-  reviews,
-}: {
-  business: Business;
-  active: boolean;
-  reviews: number;
-}) {
+function PendingRow({ business: b, active }: { business: Business; active: boolean }) {
   const status = active ? (
     <span className="flex min-w-0 items-center gap-2 text-copy">
       <span className="ui-spinner shrink-0" aria-hidden />
       <span className="truncate">
-        Checking {reviews.toLocaleString("en-US")} reviews…
+        Checking reviews…
       </span>
     </span>
   ) : (
