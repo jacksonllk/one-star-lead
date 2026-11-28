@@ -35,15 +35,15 @@ const C = { bg: "#ffffff", ink: "#1b2430", muted: "#6b7686", rule: "#e6e9ee", ac
 const SHOT = { width: 1920, height: 1372 };
 
 // Name, the home page's headline and subline, three facts, and the made-up results list, fitted inside the card.
-export function HomeCard({ shot = { width: 560 } }: { shot?: { width: number } }) {
+export function HomeCard({ shot = { width: 600 } }: { shot?: { width: number } }) {
   return (
     <div style={{ display: "flex", width: "100%", height: "100%", background: C.bg, color: C.ink, fontFamily: "Inter", overflow: "hidden" }}>
-      <div style={{ display: "flex", flexDirection: "column", width: 600, flexShrink: 0, padding: "56px 0 60px 72px" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+      <div style={{ display: "flex", flexDirection: "column", width: 580, flexShrink: 0, padding: "52px 0 56px 64px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
           {/* eslint-disable-next-line @next/next/no-img-element -- ImageResponse draws plain img elements only */}
-          <img src={LOGO} width={48} height={48} alt="" />
+          <img src={LOGO} width={60} height={60} alt="" />
           {/* ui-check-ignore: a 1200px image, not a page: sizes in pixels, none under 28px */}
-          <div style={{ display: "flex", fontFamily: "Outfit", fontSize: 32, fontWeight: 600, letterSpacing: -0.3 }}>One Star Lead</div>
+          <div style={{ display: "flex", fontFamily: "Outfit", fontSize: 40, fontWeight: 600, letterSpacing: -0.4 }}>One Star Lead</div>
         </div>
         <div style={{ display: "flex", flexDirection: "column", flex: 1, justifyContent: "center" }}>
           {/* ui-check-ignore: a 1200px image, not a page: sizes in pixels, none under 28px */}
@@ -69,7 +69,7 @@ export function HomeCard({ shot = { width: 560 } }: { shot?: { width: number } }
           </div>
         </div>
       </div>
-      <div style={{ display: "flex", flex: 1, alignItems: "center", justifyContent: "center", paddingRight: 8 }}>
+      <div style={{ display: "flex", flex: 1, alignItems: "center", justifyContent: "center", paddingRight: 12 }}>
         {/* eslint-disable-next-line @next/next/no-img-element -- ImageResponse draws plain img elements only */}
         <img
           src={PRODUCT}
