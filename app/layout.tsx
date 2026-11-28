@@ -14,9 +14,12 @@ const outfit = Outfit({
   weight: ["600"],
 });
 
-const title = "One Star Lead";
+const name = "One Star Lead";
+// 59 characters: search results and link previews show 50 to 60.
+const title = "One Star Lead: find local businesses with unhappy customers";
+// The title already says what it finds, so the description goes on from there.
 const description =
-  "Find local businesses with unhappy customers. Their customers left one star. You are left with the lead.";
+  "Their customers left one star. You are left with the lead. An open source lead finder for freelancers and agencies.";
 
 // metadataBase makes the preview image's address absolute. On Vercel it is the production domain, which Vercel sets on
 // every deployment (VERCEL_PROJECT_PRODUCTION_URL, without https://). Elsewhere, link previews need the copy's address.
@@ -26,7 +29,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(vercel ? `https://${vercel.replace(/^https?:\/\//, "")}` : "http://localhost:3000"),
   title,
   description,
-  openGraph: { siteName: title, type: "website", title, description },
+  openGraph: { siteName: name, type: "website", title, description },
   twitter: { card: "summary_large_image", title, description },
 };
 

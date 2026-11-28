@@ -35,7 +35,11 @@ const C = { bg: "#ffffff", ink: "#1b2430", muted: "#6b7686", rule: "#e6e9ee", ac
 const SHOT = { width: 1920, height: 1372 };
 
 // Name, the home page's headline and subline, three facts, and the made-up results list, fitted inside the card.
-export function HomeCard({ shot = { width: 600 } }: { shot?: { width: number } }) {
+/**
+ * `button`: the link-preview card shows "Try the demo →" beside "Open source", because a click on it opens the demo.
+ * The GitHub card keeps the three facts: a click there stays on the repo.
+ */
+export function HomeCard({ shot = { width: 600 }, button = false }: { shot?: { width: number }; button?: boolean }) {
   return (
     <div style={{ display: "flex", width: "100%", height: "100%", background: C.bg, color: C.ink, fontFamily: "Inter", overflow: "hidden" }}>
       <div style={{ display: "flex", flexDirection: "column", width: 580, flexShrink: 0, padding: "52px 0 56px 64px" }}>
@@ -58,15 +62,27 @@ export function HomeCard({ shot = { width: 600 } }: { shot?: { width: number } }
             <div style={{ display: "flex" }}>Their customers left one star.</div>
             <div style={{ display: "flex" }}>You are left with the lead.</div>
           </div>
-          {/* ui-check-ignore: a 1200px image, not a page: sizes in pixels, none under 28px */}
-          <div style={{ display: "flex", marginTop: 30, gap: 16, fontSize: 28 }}>
-            {["Free", "Open source", "Customizable"].map((item) => (
-              <div key={item} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <div style={{ display: "flex", width: 12, height: 12, borderRadius: 6, background: C.accent }} />
-                {item}
+          {button ? (
+            // ui-check-ignore: a 1200px image, not a page: sizes in pixels, none under 28px
+            <div style={{ display: "flex", alignItems: "center", marginTop: 30, gap: 18, fontSize: 28 }}>
+              <div
+                style={{ display: "flex", alignItems: "center", background: C.ink, color: C.bg, fontWeight: 600, borderRadius: 12, padding: "12px 22px", whiteSpace: "nowrap" }}
+              >
+                Try the demo →
               </div>
-            ))}
-          </div>
+              <div style={{ display: "flex", color: C.muted, whiteSpace: "nowrap" }}>Open source</div>
+            </div>
+          ) : (
+            // ui-check-ignore: a 1200px image, not a page: sizes in pixels, none under 28px
+            <div style={{ display: "flex", marginTop: 30, gap: 16, fontSize: 28 }}>
+              {["Free", "Open source", "Customizable"].map((item) => (
+                <div key={item} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <div style={{ display: "flex", width: 12, height: 12, borderRadius: 6, background: C.accent }} />
+                  {item}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
       <div style={{ display: "flex", flex: 1, alignItems: "center", justifyContent: "center", paddingRight: 12 }}>
