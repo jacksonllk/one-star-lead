@@ -7,31 +7,49 @@
     <a href="https://one-star-lead.vercel.app">Live demo</a> ·
     <a href="#features">Features</a> ·
     <a href="#get-started">Get started</a> ·
+    <a href="#usage">Usage</a> ·
     <a href="#build-on-it">Build on it</a>
   </p>
 
-[![Built with context.dev](https://img.shields.io/badge/built%20with-context.dev-1b2430)](https://context.dev/?utm_source=one-star-lead&utm_medium=readme&utm_campaign=open-source)
+<p>
+  <a href="https://context.dev/?utm_source=one-star-lead&utm_medium=readme&utm_campaign=open-source">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset=".github/assets/powered-by-context-dark.png" />
+      <img src=".github/assets/powered-by-context-light.png" height="44" alt="Powered by Context.dev" />
+    </picture>
+  </a>
+</p>
+
 [![MIT licence](https://img.shields.io/badge/licence-MIT-green)](LICENSE)
 
 </div>
 
-<!-- HERO GIF: add demo/part1.gif with /make-demo-gif, linked to the live demo. -->
+<!-- HERO GIF (/make-demo-gif, demo/part1.gif, linked to https://one-star-lead.vercel.app):
+     search "plumbers" in "Austin, TX", the results list fills in, choose the "Unanswered calls" complaint,
+     open the top business, hover a figure in How they compare with competitors. -->
 
-Type a kind of business and a city, such as plumbers in Austin, TX. One Star Lead shows you which local businesses have the problem you fix. It compares each one with its competitors and gives you their customers' own words as proof.
+Type a kind of business and a city, such as plumbers in Austin, TX. One Star Lead finds the local businesses with the problem you fix. You see what their customers complain about and how they compare with their competitors.
 
 ## Features
 
 - **Find businesses with unhappy customers.** See which local businesses got the most bad Google reviews in the last 3, 6, 12 or 24 months.
-- **See what customers complain about.** Bad reviews are sorted into complaints such as unanswered calls, price surprises and missed arrivals, with the matching words in bold.
-- **Pick the problem you fix.** Choose a complaint, and the list ranks the businesses whose customers raise it most.
-- **Compare each business with its competitors.** Bad reviews, owner replies, ratings and every complaint, set against the other businesses in the same search.
-- **Take your leads with you.** Export them as a CSV for your spreadsheet or outreach tool, or copy them for ChatGPT or Claude to write your messages.
+- **See what customers complain about.** Bad reviews are grouped by complaint, such as unanswered calls, price surprises or missed arrivals.
+- **Pick the problem you fix.** Choose a complaint, and the businesses with the most of it move to the top.
+- **Compare each business with its competitors.** See how its bad reviews, owner replies and ratings compare with the other businesses in your search.
+- **Take your leads with you.** Download them as a spreadsheet, or copy them into ChatGPT or Claude to help write your emails.
+
+<!-- SECOND GIF (/make-demo-gif, demo/part2.gif, linked to https://one-star-lead.vercel.app):
+     on a results page with a complaint chosen, click Export as CSV and show the file's first rows,
+     then click Copy for AI and paste the brief into a chat. -->
 
 ## Get started
 
 **Try it** on the [live demo](https://one-star-lead.vercel.app). Sign in with your context.dev account and search on your own credits.
 
-**Run it on your computer.** You need Node.js 20.9 or later and an API key from [context.dev](https://context.dev/?utm_source=one-star-lead&utm_medium=readme&utm_campaign=open-source).
+**Run it on your computer.** You need Node.js 20.9 or later.
+
+1. **Sign up** for a free [context.dev account](https://www.context.dev/dashboard/api-keys?utm_source=one-star-lead&utm_medium=readme&utm_campaign=open-source) and copy your API key.
+2. **Get the code:**
 
 ```bash
 git clone https://github.com/jacksonllk/one-star-lead.git
@@ -39,14 +57,15 @@ cd one-star-lead
 cp .env.example .env
 ```
 
-Add your API key to `.env`, then start the app:
+3. **Add your API key** to `.env`.
+4. **Start the app:**
 
 ```bash
 npm install
 npm run dev
 ```
 
-The app runs at http://localhost:3000. To try it on made-up businesses first, run `npm run dev:sample` instead. It needs no key.
+Now open http://localhost:3000 and search for leads. To try it on made-up businesses first, run `npm run dev:sample` instead. It needs no key.
 
 ### Deploy your own
 
@@ -58,7 +77,19 @@ npm run build
 npm start
 ```
 
-Searches are saved in `.data/store.json`, or in an Upstash Redis database on hosts that keep no files between requests.
+Searches are saved in `.data/store.json`. If your host doesn't keep files between requests, add an Upstash Redis database instead.
+
+## Usage
+
+**Pick the problem you fix.** On the results page, choose a complaint, such as unanswered calls. The businesses with the most of it move to the top. Open one to see how it compares with its competitors and what its customers said.
+
+**Take your leads with you.**
+
+| Where | Button | What you get | Best for |
+|---|---|---|---|
+| Results page | **Export as CSV** | One row per business, with its contact details, its main complaint compared with competitors, its ratings and up to 3 customer quotes | Spreadsheets, CRMs and outreach tools such as Clay |
+| Results page | **Copy for AI** | A summary of the whole search, a table of all the leads, then the details of each one | Asking ChatGPT or Claude to help you plan outreach to many businesses |
+| Business page | **Copy for AI** | The same details for that one business | Writing to one owner, or adding a note to your CRM |
 
 ## Build on it
 
@@ -66,12 +97,12 @@ Searches are saved in `.data/store.json`, or in an Upstash Redis database on hos
 
 | If you want to change | Edit |
 |---|---|
-| Which complaints and compliments exist, and the words that find them | [`themes.json`](themes.json) |
+| The complaints and compliments the app looks for | [`themes.json`](themes.json) |
 | How a business is compared with its competitors | [`lib/compare.ts`](lib/compare.ts) |
-| What "Copy for AI" gives your AI tool | [`lib/brief.ts`](lib/brief.ts) |
-| The columns in the CSV export | [`lib/export.ts`](lib/export.ts) |
-| How many reviews are read, and the default review range | [`lib/settings.ts`](lib/settings.ts) |
-| Sorting complaints with a language model instead of words | [`lib/model.ts`](lib/model.ts) |
+| What "Copy for AI" copies | [`lib/brief.ts`](lib/brief.ts) |
+| The columns in the CSV file | [`lib/export.ts`](lib/export.ts) |
+| How many reviews the app reads for each business | [`lib/settings.ts`](lib/settings.ts) |
+| Using an AI model to sort complaints instead | [`lib/model.ts`](lib/model.ts) |
 
 **Take it further.**
 
@@ -83,10 +114,10 @@ Searches are saved in `.data/store.json`, or in an Upstash Redis database on hos
 ## Limitations
 
 - Reviews come from Google only.
-- Very busy businesses may have more reviews than one read can reach. Your own copy reads up to 1,000 per business, and the page marks any figure that covers less than the period.
-- The demo reads fewer reviews, so it offers only the last 3 and 6 months. Run your own copy for every business and up to 1,000 reviews each.
+- For very busy businesses, the app reads the newest 1,000 reviews. These may not go back over the whole period, and the page marks those figures.
+- The demo reads fewer reviews, so it only offers the last 3 or 6 months. Run your own copy to read every business and up to 1,000 reviews each.
 - The CSV has each business's phone, website and address, but no email address yet.
-- Complaints are found by their words, so unusual wording can land in "Other complaints". Add the words to [`themes.json`](themes.json).
+- The app finds complaints by matching words, so some reviews end up in "Other complaints". You can add more words in [`themes.json`](themes.json).
 
 ## Contributing
 
