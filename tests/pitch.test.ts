@@ -78,7 +78,7 @@ describe("themes.json", () => {
   });
 
   it("lets a review be labelled with the set's themes plus the shared ones", () => {
-    expect(allowedThemes(home)).toEqual([...home.themes.map((t) => t.name), "Work or service quality", "Rude or pushy staff", "Cleanliness", "Dishonest or misleading", "Reckless driving by staff"]);
+    expect(allowedThemes(home)).toEqual([...home.themes.map((t) => t.name), "Work or service quality", "Rude or pushy staff", "Cleanliness", "Dishonest or misleading", "Reckless driving by staff", "Pushed to buy more than needed"]);
   });
 
   it("lists every search term once for suggestions", () => {

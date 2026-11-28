@@ -65,7 +65,12 @@
         "re:(\\d+|two|three|several) cancell?ations",
         "random cancellation",
         "cancelled last minute",
-        "canceled last minute"
+        "canceled last minute",
+        "after the window",
+        "outside the window",
+        "hour late",
+        "late for the appointment",
+        "late for my appointment"
       ]
     },
     "wait": {
@@ -264,7 +269,19 @@
         "high prices",
         "ridiculous pricing",
         "pricing is ridiculous",
-        "pricey"
+        "pricey",
+        "half the price",
+        "half what they quoted",
+        "half of what they quoted",
+        "half the cost",
+        "a fraction of the price",
+        "a fraction of the cost",
+        "markup",
+        "mark up",
+        "marked up",
+        "much cheaper",
+        "way cheaper",
+        "cheaper elsewhere"
       ]
     },
     "quote": {
@@ -289,7 +306,18 @@
         "no follow up",
         "no follow-up",
         "didn't follow up",
-        "did not follow up"
+        "did not follow up",
+        "could not do estimate",
+        "could not do an estimate",
+        "couldn't do an estimate",
+        "couldn't do estimate",
+        "wouldn't give an estimate",
+        "would not give an estimate",
+        "wouldn't give a quote",
+        "would not give a quote",
+        "refused to give a quote",
+        "refused to give an estimate",
+        "no estimate"
       ]
     },
     "unreachable": {
@@ -373,7 +401,12 @@
         "communication isn't",
         "communication is not",
         "no real communication",
-        "accessibility"
+        "accessibility",
+        "would call me",
+        "supposed to call",
+        "said they would call",
+        "no one called",
+        "nobody called"
       ]
     },
     "booking": {
@@ -494,7 +527,23 @@
         "same leak",
         "leak came back",
         "back again",
-        "re:still (not|isn't|wasn't) (fixed|working|resolved)"
+        "re:still (not|isn't|wasn't) (fixed|working|resolved)",
+        "didn't address the problem",
+        "did not address the problem",
+        "didn't address the issue",
+        "did not address the issue",
+        "never addressed the problem",
+        "not able to repair",
+        "unable to repair",
+        "couldn't repair",
+        "could not repair",
+        "not able to fix",
+        "unable to fix",
+        "couldn't fix",
+        "could not fix",
+        "never worked properly",
+        "never worked right",
+        "never worked correctly"
       ]
     },
     "order": {
@@ -683,7 +732,17 @@
         "partially able",
         "left me out to dry",
         "not friendly",
-        "walked away from"
+        "walked away from",
+        "did not even check",
+        "didn't even check",
+        "didn't even look",
+        "did not even look",
+        "didn't bother to check",
+        "did not check",
+        "didn't check",
+        "waste of time",
+        "wasted my time",
+        "off brand"
       ]
     },
     "rude": {
@@ -792,7 +851,9 @@
         "all lies",
         "told lies",
         "lies to",
-        "told me lies"
+        "told me lies",
+        "was promised",
+        "were promised"
       ]
     },
     "driving": {
@@ -825,6 +886,45 @@
         "company vehicle",
         "company truck",
         "mph"
+      ]
+    },
+    "upsell": {
+      "name": "Pushed to buy more than needed",
+      "short": "Upselling",
+      "pitch": false,
+      "keywords": [
+        "upsell",
+        "upselling",
+        "up sell",
+        "up-sell",
+        "upsold",
+        "tried to sell",
+        "trying to sell",
+        "tried to get me to buy",
+        "tried to get us to buy",
+        "sales pitch",
+        "sales tactics",
+        "sales tactic",
+        "high pressure",
+        "high-pressure",
+        "pressure to buy",
+        "pressured me",
+        "pressured us",
+        "sell us a new",
+        "sell me a new",
+        "things they can recommend",
+        "spend more money",
+        "looking for other work",
+        "offered a deal",
+        "tried to replace",
+        "wanted to replace the whole",
+        "unnecessary repairs",
+        "unnecessary work",
+        "didn't need",
+        "told us we needed",
+        "told me i needed",
+        "told us we need",
+        "told me i need"
       ]
     }
   },
@@ -1000,7 +1100,8 @@
     "rude",
     "cleanliness",
     "honesty",
-    "driving"
+    "driving",
+    "upsell"
   ],
   "businessTypes": [
     {

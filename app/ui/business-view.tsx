@@ -46,6 +46,10 @@ type Props = {
   maxReviews: number;
 };
 
+/** Every card on the page lifts off the white page the same way. */
+const LIFT =
+  "shadow-[0_1px_2px_rgba(16,24,40,0.05),0_2px_8px_rgba(16,24,40,0.06)]";
+
 /** "Other complaints": bad reviews that match no complaint. */
 const OTHER = "other";
 
@@ -132,9 +136,13 @@ export function BusinessView({
         lead.labels[r.id]?.includes(focus.fact.name),
       )
     : [];
-  const [openComplaint, setOpenComplaint] = useState<string | null>(
-    focus?.fact.id ?? null,
-  );
+  // Undefined until the user opens or closes a row: until then the top complaint is open, whichever it is after a
+  // period change or new labels. Null once they close every row.
+  const [pickedComplaint, setOpenComplaint] = useState<
+    string | null | undefined
+  >(undefined);
+  const openComplaint =
+    pickedComplaint === undefined ? (focus?.fact.id ?? null) : pickedComplaint;
   const [openPraise, setOpenPraise] = useState<string | null>(null);
 
   const copyForAi = async () => {
@@ -182,7 +190,7 @@ export function BusinessView({
           { label: b.name },
         ]}
       />
-      <div className="@container mx-auto w-full max-w-[1200px] px-(--gutter) pt-3 pb-10">
+      <div className="@container mx-auto w-full max-w-[960px] px-(--gutter) pt-3 pb-10">
         {/* 1. Who they are, why they matter, how to reach them, and the page's actions. */}
         <header>
           {position >= 0 && (
@@ -258,8 +266,9 @@ export function BusinessView({
         </header>
 
         {/* 2. The headline section: four figures against competitors, each with words saying better, worse or the same. */}
-        <section aria-labelledby="compare" className={`mt-6 ${card}`}>
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 rounded-t-[7px] border-b border-rule bg-panel px-4 py-3">
+        <section aria-labelledby="compare" className="mt-6">
+          {/* Every section's heading sits above its card, at the same size, so the page reads as one system. */}
+          <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
             <h2 id="compare" className={`${text.card} min-w-0 flex-1`}>
               How they compare with competitors
             </h2>
@@ -269,7 +278,9 @@ export function BusinessView({
                 : `Compared against ${cmp.othersCount} other ${cmp.othersCount === 1 ? "business" : "businesses"} in this search`}
             </span>
           </div>
-          <div className="figures grid grid-cols-2 @3xl:grid-cols-4">
+          <div
+            className={`${card} figures grid grid-cols-2 overflow-hidden @3xl:grid-cols-4 ${LIFT}`}
+          >
             <Cell
               label="Bad reviews"
               counts={`${cmp.bad.count} of ${cmp.bad.of} reviews`}
@@ -603,19 +614,41 @@ function CompareTable({
 }) {
   const grid =
     "grid grid-cols-[minmax(0,1fr)_9rem_1rem] @xl:grid-cols-[minmax(0,1fr)_10rem_10rem_1rem] items-center gap-4";
+  // Colour in small elements only, as design systems do (Primer, Atlassian): a square before the heading and the
+  // count pill, red for complaints and green for compliments. Rows hover in a light shade of that colour and open in
+  // a slightly stronger one, with the reviews.
+  const tint =
+    kind === "bad"
+      ? {
+          dot: "bg-[#b42318]",
+          pill: "bg-[#fdf1f0] text-[#b42318]",
+          hover: "hover:bg-[#fef8f7]",
+          open: "bg-[#fdf1f0]",
+        }
+      : {
+          dot: "bg-[#067647]",
+          pill: "bg-[#ebf7f2] text-[#067647]",
+          hover: "hover:bg-[#f5fbf8]",
+          open: "bg-[#ebf7f2]",
+        };
   return (
-    <section aria-labelledby={id} className={`${gap} ${card}`}>
-      {/* The title row says which side it is: red tint for complaints, green for compliments, as everywhere. */}
-      <div
-        className={`flex items-baseline gap-3 rounded-t-[7px] border-b px-4 py-3 ${kind === "bad" ? "border-[#f6d4d0] bg-[#fdf1f0]" : "border-[#cdeadd] bg-[#ebf7f2]"}`}
-      >
+    <section aria-labelledby={id} className={gap}>
+      {/* The section heading sits above its card, like every section on the page: heading, then the grey column band,
+          then the rows (option C, 28 Nov). Colour only in the square and the pill. */}
+      <div className="mb-2 flex items-center gap-2.5">
+        <span
+          aria-hidden
+          className={`size-2.5 shrink-0 rounded-[3px] ${tint.dot}`}
+        />
         <h2 id={id} className={`${text.card} min-w-0 flex-1`}>
           {title}
         </h2>
-        <span
-          className={`${text.meta} figures flex shrink-0 items-center gap-1.5 text-copy`}
-        >
-          {count}
+        <span className="flex shrink-0 items-center gap-1.5">
+          <span
+            className={`text-small figures rounded-full px-2 py-0.5 font-semibold ${tint.pill}`}
+          >
+            {count}
+          </span>
           {shortRead && (
             <InfoTip label="Why fewer reviews" width={260} tone="warn">
               <p className="flex items-start gap-1.5 text-warn">
@@ -629,83 +662,92 @@ function CompareTable({
           )}
         </span>
       </div>
-      {rows.length === 0 ? (
-        <p className={`${text.body} px-4 py-3`}>{empty}</p>
-      ) : (
-        <>
-          <div
-            className={`${grid} ${text.head} border-b border-rule bg-status px-4 py-2`}
-          >
-            <span>{id === "like" ? "Compliment" : "Complaint"}</span>
-            <span className="text-right">{column}</span>
-            <span className="hidden text-right @xl:block">
-              Competitor average
-            </span>
-            <span />
-          </div>
-          <ul>
-            {rows.map((r) => {
-              const isOpen = r.id === open;
-              return (
-                <li key={r.id} className="border-b border-rule last:border-b-0">
-                  {/* ui-check-ignore: the whole row opens and closes. Its chevron is a function icon. */}
-                  <button
-                    type="button"
-                    aria-expanded={isOpen}
-                    onClick={() => onOpen(isOpen ? null : r.id)}
-                    className={`${grid} relative min-h-11 w-full px-4 py-3 text-left ${isOpen ? "bg-pick" : "hover:bg-pick"}`}
+      <div className={`${card} overflow-hidden ${LIFT}`}>
+        {rows.length === 0 ? (
+          <p className={`${text.body} px-4 py-3`}>{empty}</p>
+        ) : (
+          <>
+            <div
+              className={`${grid} ${text.head} border-b border-rule bg-status px-4 py-2`}
+            >
+              <span>{id === "like" ? "Compliment" : "Complaint"}</span>
+              <span className="text-right">{column}</span>
+              <span className="hidden text-right @xl:block">
+                Competitor average
+              </span>
+              <span />
+            </div>
+            <ul>
+              {rows.map((r) => {
+                const isOpen = r.id === open;
+                return (
+                  <li
+                    key={r.id}
+                    className="border-b border-rule last:border-b-0"
                   >
-                    {isOpen && (
-                      <span
-                        aria-hidden
-                        className="absolute inset-y-2 -left-px w-[3px] rounded-full bg-ink"
-                      />
-                    )}
-                    <span className="flex min-w-0 items-center gap-2">
-                      <span className="text-body truncate font-semibold text-ink">
-                        {r.name}
-                      </span>
-                      {r.tag && (
-                        <span className="text-label shrink-0 rounded-[3px] bg-[#fdf1f0] px-1.5 leading-4 font-semibold text-[#b42318]">
-                          {r.tag}
-                        </span>
-                      )}
-                    </span>
-                    <span className="text-body figures text-right whitespace-nowrap">
-                      <b className={`font-semibold ${TONE[r.tone]}`}>
-                        {percent(r.share)}
-                      </b>{" "}
-                      <span className="text-small text-muted">
-                        ({r.count} of {r.of})
-                      </span>
-                    </span>
-                    <span className="text-small figures hidden text-right text-muted @xl:block">
-                      {r.others === null ? "–" : percent(r.others)}
-                    </span>
-                    <svg
-                      aria-hidden
-                      width="14"
-                      height="14"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      className={`text-muted transition-transform ${isOpen ? "rotate-180" : ""}`}
+                    {/* ui-check-ignore: the whole row opens and closes. Its chevron is a function icon. */}
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      onClick={() => onOpen(isOpen ? null : r.id)}
+                      className={`${grid} relative min-h-11 w-full px-4 py-3 text-left ${isOpen ? tint.open : tint.hover}`}
                     >
-                      <path d="m6 9 6 6 6-6" />
-                    </svg>
-                  </button>
-                  <div className="ui-expand" data-open={isOpen} inert={!isOpen}>
-                    <div className="min-h-0 overflow-hidden">
-                      <div className="bg-pick px-4 pb-3">{r.body}</div>
+                      {isOpen && (
+                        <span
+                          aria-hidden
+                          className="absolute inset-y-2 -left-px w-[3px] rounded-full bg-ink"
+                        />
+                      )}
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="text-body truncate font-semibold text-ink">
+                          {r.name}
+                        </span>
+                        {r.tag && (
+                          <span className="text-label shrink-0 rounded-[3px] bg-[#fdf1f0] px-1.5 leading-4 font-semibold text-[#b42318]">
+                            {r.tag}
+                          </span>
+                        )}
+                      </span>
+                      <span className="text-body figures text-right whitespace-nowrap">
+                        <b className={`font-semibold ${TONE[r.tone]}`}>
+                          {percent(r.share)}
+                        </b>{" "}
+                        <span className="text-small text-muted">
+                          ({r.count} of {r.of})
+                        </span>
+                      </span>
+                      <span className="text-small figures hidden text-right text-muted @xl:block">
+                        {r.others === null ? "–" : percent(r.others)}
+                      </span>
+                      <svg
+                        aria-hidden
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        className={`text-muted transition-transform ${isOpen ? "rotate-180" : ""}`}
+                      >
+                        <path d="m6 9 6 6 6-6" />
+                      </svg>
+                    </button>
+                    <div
+                      className="ui-expand"
+                      data-open={isOpen}
+                      inert={!isOpen}
+                    >
+                      <div className="min-h-0 overflow-hidden">
+                        <div className={`${tint.open} px-4 pb-3`}>{r.body}</div>
+                      </div>
                     </div>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </>
-      )}
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
+      </div>
     </section>
   );
 }

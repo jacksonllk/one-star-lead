@@ -96,3 +96,23 @@ describe("keyword sorting", () => {
     expect(pitchTheme(countThemes(reviews, labels, home), home)!.theme.id).toBe("unreachable");
   });
 });
+
+describe("phrases found in real Other complaints (28 Nov), written here as made-up reviews", () => {
+  const cases: [string, string][] = [
+    ["Another company did it for half the price.", "Price and billing surprises"],
+    ["The quote had a huge markup on parts.", "Price and billing surprises"],
+    ["The tech didn't address the problem at all.", "Problem not fixed the first time"],
+    ["He was not able to repair the faucet that day.", "Problem not fixed the first time"],
+    ["The tech did not even check the heater and left.", "Work or service quality"],
+    ["He showed up an hour after the window we were given.", "Missed or vague arrival times"],
+    ["They could not do an estimate when they got here.", "Quotes never followed up"],
+    ["He tried to sell us a whole new system.", "Pushed to buy more than needed"],
+    ["Pure sales tactics from start to finish.", "Pushed to buy more than needed"],
+    ["They said someone would call me to confirm and nobody called.", "Calls and messages go unanswered"],
+  ];
+  for (const [text, theme] of cases)
+    it(`labels "${text}"`, () => {
+      const { labels } = labelByKeywords([review("x", text)], home);
+      expect(labels.x).toContain(theme);
+    });
+});
