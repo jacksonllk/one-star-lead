@@ -69,7 +69,11 @@ Now open http://localhost:3000 and search for leads. To try it on made-up busine
 
 ### Deploy your own
 
-One Star Lead is a standard Next.js app, so it runs on any host with Node.js 20.9 or later. Set your API key and any optional settings from [`.env.example`](.env.example), then build and start it:
+Deploy to Vercel with one click:
+
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fjacksonllk%2Fone-star-lead&project-name=one-star-lead&env=CONTEXT_DEV_API_KEY&envDescription=Your+context.dev+API+key.&envLink=https%3A%2F%2Fwww.context.dev%2Fdashboard%2Fapi-keys%3Futm_source%3Done-star-lead%26utm_medium%3Dreadme%26utm_campaign%3Dopen-source&stores=%5B%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22upstash%22%2C%22productSlug%22%3A%22upstash-kv%22%7D%5D)
+
+One Star Lead is a standard Next.js app, so it also runs on any other host with Node.js 20.9 or later. Set your API key and any optional settings from [`.env.example`](.env.example), then build and start it:
 
 ```bash
 npm install
