@@ -16,7 +16,7 @@ const outfit = Outfit({
 
 const title = "One Star Lead";
 const description =
-  "Find local businesses with unhappy customers, see what their bad reviews say, and get a ready-to-send pitch for each.";
+  "Find local businesses with unhappy customers. See what they complain about and how they compare.";
 
 export const metadata: Metadata = {
   title,

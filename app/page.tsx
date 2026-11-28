@@ -67,8 +67,8 @@ const STEPS = [
     body: "Bad reviews are grouped into complaints, such as missed arrivals or slow work.",
   },
   {
-    title: "Send a pitch that fixes it",
-    body: "Each business gets a ready email and text message. Nothing is sent for you.",
+    title: "Take your leads with you",
+    body: "Download them as a spreadsheet, or copy them into ChatGPT or Claude.",
   },
 ];
 
@@ -149,8 +149,7 @@ function Landing({
           <span className="text-[#c8372d]">unhappy customers</span>
         </h1>
         <p className={`${text.body} mt-4 max-w-[460px] text-balance`}>
-          See what their bad reviews say and get a ready-to-send pitch for each
-          one.
+          See what they complain about and how they compare.
         </p>
 
         <div className="mt-9 w-full max-w-[680px] text-left">

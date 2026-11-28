@@ -1108,7 +1108,7 @@ function Row({
   const tooFew = !stats.enough && (
     <p className="text-muted">
       Only {stats.bad} bad {stats.bad === 1 ? "review" : "reviews"} in the last{" "}
-      {label}, so not enough for an honest pitch.
+      {label}, which is too few to show a pattern.
     </p>
   );
 

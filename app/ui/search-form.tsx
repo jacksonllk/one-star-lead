@@ -46,7 +46,6 @@ export function SearchForm({
             name="business"
             value={businessText}
             onChange={(e) => setBusinessText(e.target.value)}
-            placeholder="plumbers"
             autoFocus={autoFocus}
             // The Find leads box starts with the words selected, so typing replaces them.
             onFocus={autoFocus ? (e) => e.currentTarget.select() : undefined}
@@ -65,7 +64,6 @@ export function SearchForm({
             name="city"
             value={cityText}
             onChange={setCityText}
-            placeholder="Austin, TX"
             className={INPUT}
           />
         </Field>

@@ -24,9 +24,7 @@
 
 </div>
 
-<!-- HERO GIF (/make-demo-gif, demo/part1.gif, linked to https://one-star-lead.vercel.app):
-     search "plumbers" in "Austin, TX", the results list fills in, choose the "Unanswered calls" complaint,
-     open the top business, hover a figure in How they compare with competitors. -->
+[![A search for plumbers in Austin, TX, the most common complaints in the results, and Export as CSV](demo/part1.gif)](https://one-star-lead.vercel.app)
 
 Type a kind of business and a city, such as plumbers in Austin, TX. One Star Lead finds the local businesses with the problem you fix. You see what their customers complain about and how they compare with their competitors.
 
@@ -38,9 +36,7 @@ Type a kind of business and a city, such as plumbers in Austin, TX. One Star Lea
 - **Compare each business with its competitors.** See how its bad reviews, owner replies and ratings compare with the other businesses in your search.
 - **Take your leads with you.** Download them as a spreadsheet, or copy them into ChatGPT or Claude to help write your emails.
 
-<!-- SECOND GIF (/make-demo-gif, demo/part2.gif, linked to https://one-star-lead.vercel.app):
-     on a results page with a complaint chosen, click Export as CSV and show the file's first rows,
-     then click Copy for AI and paste the brief into a chat. -->
+[![A business page: its figures against competitors, its biggest complaints and top compliment in customers' words, and Copy for AI](demo/part2.gif)](https://one-star-lead.vercel.app)
 
 ## Get started
 

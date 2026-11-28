@@ -52,3 +52,6 @@ next-env.d.ts
 
 # Saved context.dev responses with other sites' text. Local only, never in the public repo.
 /tests/fixtures/local/
+
+# Demo GIF frames (demo/README.md)
+/demo/frames/
