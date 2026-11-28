@@ -49,7 +49,15 @@ export function PlaceInput({
   const input = useRef<HTMLInputElement>(null);
   const id = useId();
   const query = value.trim();
-  const list = places.for === query ? places.list : [];
+  // While the answer for the latest letter is on its way, the last list stays up, narrowed to the names that still
+  // match. So the list does not close and reopen on every letter.
+  const typedName = query.split(",")[0].trim().toLowerCase();
+  const list =
+    places.for === query
+      ? places.list
+      : places.for.length >= 2 && query.startsWith(places.for)
+        ? places.list.filter((p) => p.name.toLowerCase().startsWith(typedName))
+        : [];
   const shown = open && query.length >= 2 && list.length > 0;
 
   // Asks for places 120 ms after typing stops. Only typing opens the list, never a pick or a filled-in value.

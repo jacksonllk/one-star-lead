@@ -10,7 +10,8 @@ export async function GET(request: Request): Promise<Response> {
   const q = (new URL(request.url).searchParams.get("q") ?? "").slice(0, 80);
   const answer: PlacesAnswer = { places: await suggestPlaces(q) };
   return Response.json(answer, {
-    // The list changes only when the app is rebuilt, so the browser may reuse an answer for a day.
-    headers: { "cache-control": "public, max-age=86400" },
+    // The list changes only when the app is rebuilt. So the browser, and a host's CDN near the visitor, may reuse an
+    // answer for a day. Without the CDN copy, every letter typed waits on a trip to the server's region.
+    headers: { "cache-control": "public, max-age=86400, s-maxage=86400" },
   });
 }

@@ -98,7 +98,7 @@ describe("theme counts", () => {
       { id: "price", name: "Price and billing surprises", short: "Price surprises", count: 4, pitch: true },
       { id: "quote", name: "Quotes never followed up", short: "No quote follow-up", count: 3, pitch: true },
       { id: "unreachable", name: "Calls and messages go unanswered", short: "Unanswered calls", count: 2, pitch: true },
-      { id: "quality", name: "Work or service quality", short: "Poor work", count: 1, pitch: false },
+      { id: "quality", name: "Work or service quality", short: "Poor service", count: 1, pitch: false },
     ]);
     expect(counts.offTopic).toBe(2);
   });
