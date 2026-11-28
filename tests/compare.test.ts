@@ -50,17 +50,20 @@ describe("comparison with the other businesses", () => {
   it("builds Markdown briefs with the facts, the contact and no drafted message", async () => {
     const all = await ranked();
     const target = all.find((r) => r.stats.bad > 0)!;
-    const input = { business: target.lead.business, search: "Plumbers in Austin, TX", label: "6 months", cmp: compareLead(target, all, null), chosen: null, quotes: [{ text: "never called back", stars: 1, date: "2026-11-21T00:00:00Z" }] };
+    const input = { business: target.lead.business, search: "Plumbers in Austin, TX", label: "6 months", cmp: compareLead(target, all, null), chosen: null, checkedOn: "2026-11-27T10:00:00Z", quotes: [{ text: "never called back", stars: 1, date: "2026-11-21T00:00:00Z" }] };
     const one = leadBrief(input);
     expect(one.startsWith(`## ${target.lead.business.name}`)).toBe(true);
     expect(one).toContain("### Compared with competitors overall");
     expect(one).not.toContain("What customers like");
     expect(one).toContain('- "never called back" (1★, Nov 21, 2026)');
     expect(one).not.toMatch(/Hi there|Subject:/);
-    const all3 = searchBrief({ search: "Plumbers in Austin, TX", label: "6 months", reviews: 1200, badShare: 0.09, complaints: [{ short: "Calls not returned", share: 0.28 }], chosen: null, leads: [input] });
+    const all3 = searchBrief({ search: "Plumbers in Austin, TX", label: "6 months", checkedOn: "2026-11-27T10:00:00Z", reviews: 1200, badShare: 0.09, complaints: [{ short: "Calls not returned", share: 0.28 }], chosen: null, leads: [input] });
     expect(all3).toContain("# Plumbers in Austin, TX: what customers complain about");
     expect(all3).toContain("- calls not returned: 28% of bad reviews");
     expect(all3).toContain(`### ${target.lead.business.name}`);
+    expect(all3).toContain("### Leads at a glance");
+    expect(all3).toContain("read by One Star Lead on Nov 27, 2026");
+    expect(one).toContain("About this data:");
   });
 
   it("leads with the chosen complaint, else the biggest gap above competitors, else the most mentioned", () => {

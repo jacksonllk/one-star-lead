@@ -200,6 +200,8 @@ export function ResultsView({
   const exportCsv = () => {
     const rows = leadRows({
       ranked: allRanked,
+      search: `${capitalize(result.business)} in ${result.city}`,
+      checkedOn: result.createdAt,
       complaint,
       label,
       allowed: names,
@@ -225,6 +227,7 @@ export function ResultsView({
     const brief = searchBrief({
       search,
       label,
+      checkedOn: result.createdAt,
       reviews: market.reviews,
       badShare: market.badShare,
       complaints: market.themes,
@@ -239,6 +242,7 @@ export function ResultsView({
           label,
           cmp,
           chosen: complaint,
+          checkedOn: result.createdAt,
           quotes: name
             ? complaintQuotes(
                 target.lead,

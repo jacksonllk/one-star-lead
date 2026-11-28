@@ -78,12 +78,30 @@ export type LeadBriefInput = {
   chosen: string | null;
   /** Customers' words about the complaint the brief leads with (lib/compare.ts focusComplaint). */
   quotes: { text: string; stars: number | null; date: string | null }[];
+  /** When the search ran, ISO: the brief says how fresh its figures are. */
+  checkedOn: string;
 };
 
+/**
+ * What the figures mean, so an AI tool reading the brief does not have to guess. Definitions only: the brief never
+ * tells the AI what to do with them.
+ */
+function aboutLines(label: string, checkedOn: string, othersCount: number | null): string[] {
+  return [
+    "About this data:",
+    `- Source: public Google reviews, read by One Star Lead on ${shortDate(checkedOn)}, covering the last ${label}.`,
+    "- Bad reviews have 1 or 2 stars. Good reviews have 4 or 5.",
+    `- Competitors are the other businesses in the same search${othersCount === null ? "" : ` (${othersCount})`}. "Competitor average" combines all their reviews.`,
+    "- Quotes are customers' own words. Sentences that name a person are left out.",
+  ];
+}
+
 /** One lead as Markdown, in the business page's order: contact, the complaint it leads with, overall, every complaint, strengths. */
-export function leadBrief({ business: b, search, label, cmp, chosen, quotes }: LeadBriefInput, level = 2): string {
+export function leadBrief({ business: b, search, label, cmp, chosen, quotes, checkedOn }: LeadBriefInput, level = 2): string {
   const h = "#".repeat(level);
   const out = [`${h} ${b.name}`, "", `${search}. Google reviews from the last ${label}, compared with ${cmp.othersCount} competitors in this search.`, ""];
+  // On its own (a business page), the brief carries its definitions. Inside a list brief, the list says them once.
+  if (level === 2) out.push(...aboutLines(label, checkedOn, cmp.othersCount), "");
   if (b.phone) out.push(`- Phone: ${b.phone}`);
   if (b.website) out.push(`- Website: ${b.website}`);
   if (b.address) out.push(`- Address: ${b.address}`);
@@ -100,9 +118,11 @@ export function leadBrief({ business: b, search, label, cmp, chosen, quotes }: L
     out.push("", `${h}# Compared with competitors overall`, "");
     for (const f of overall) out.push(`- ${sentence(f)}`);
   }
-  if (cmp.complaints.length > 1) {
-    out.push("", `${h}# Customer complaints`, "");
-    for (const c of cmp.complaints) out.push(`- ${sentence(complaintLine(c))}`);
+  // Every other complaint. The one it leads with is already above, and listing it twice reads as two figures.
+  const rest = cmp.complaints.filter((c) => c.id !== focus?.fact.id);
+  if (rest.length) {
+    out.push("", `${h}# ${focus ? "Other customer complaints" : "Customer complaints"}`, "");
+    for (const c of rest) out.push(`- ${sentence(complaintLine(c))}`);
   }
   if (cmp.strengths.length) {
     out.push("", `${h}# Customer compliments`, "");
@@ -115,6 +135,7 @@ export function leadBrief({ business: b, search, label, cmp, chosen, quotes }: L
 export function searchBrief(input: {
   search: string;
   label: string;
+  checkedOn: string;
   reviews: number;
   badShare: number;
   complaints: { short: string; share: number }[];
@@ -124,7 +145,9 @@ export function searchBrief(input: {
   const out = [
     `# ${input.search}: what customers complain about`,
     "",
-    `From One Star Lead: Google reviews from the last ${input.label}. ${input.reviews.toLocaleString("en-US")} reviews were checked, and ${percent(input.badShare)} were bad (1 or 2 stars).`,
+    `${input.reviews.toLocaleString("en-US")} Google reviews from the last ${input.label} were checked, and ${percent(input.badShare)} were bad.`,
+    "",
+    ...aboutLines(input.label, input.checkedOn, null),
     "",
   ];
   if (input.complaints.length) {
@@ -138,6 +161,18 @@ export function searchBrief(input: {
       : `## ${input.leads.length} businesses with bad reviews`,
     "",
   );
+  // An overview first, so an AI can compare the leads before reading each one in full.
+  if (input.leads.length) {
+    out.push("### Leads at a glance", "", "| # | Business | Lead complaint | Their share | Competitor average | Rating |", "|---|---|---|---|---|---|");
+    input.leads.forEach((l, i) => {
+      const f = focusComplaint(l.cmp, l.chosen)?.fact;
+      const rating = l.cmp.rating.period === null ? "–" : `${l.cmp.rating.period.toFixed(1)}★`;
+      out.push(
+        `| ${i + 1} | ${l.business.name.replace(/\|/g, "/")} | ${f ? f.short : "–"} | ${f ? `${percent(f.share)} (${f.count} of ${f.of})` : "–"} | ${f && f.others !== null ? percent(f.others) : "–"} | ${rating} |`,
+      );
+    });
+    out.push("");
+  }
   out.push(input.leads.map((l) => leadBrief(l, 3)).join("\n\n"));
   return out.join("\n") + "\n";
 }

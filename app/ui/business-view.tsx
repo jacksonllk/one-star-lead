@@ -156,6 +156,7 @@ export function BusinessView({
       cmp,
       chosen: complaint,
       quotes,
+      checkedOn: result.createdAt,
     });
     notify(
       (await copyText(brief)) ? "Copied for AI." : "Copy failed. Try again.",

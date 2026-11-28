@@ -164,7 +164,8 @@ export function complaintQuotes(
   for (const r of reviews) {
     if (out.length >= n) break;
     const text = quoteFor(r, lead.evidence[r.id]?.[complaintName]);
-    if (text && !namesSomeone(text, allowed)) out.push({ text, stars: r.rating, date: r.isoDate });
+    // The same words twice say nothing new, so a repeated sentence is skipped.
+    if (text && !namesSomeone(text, allowed) && !out.some((q) => q.text === text)) out.push({ text, stars: r.rating, date: r.isoDate });
   }
   return out;
 }

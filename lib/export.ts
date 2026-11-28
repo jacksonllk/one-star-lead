@@ -10,19 +10,25 @@
  * Built in the browser from data the page already holds: no request, no API call. No email address until Find email
  * exists.
  */
-import { compareLead, complaintQuotes, focusComplaint, reviewsAbout } from "./compare";
-import { percentPoints, shortDate } from "./format";
+import { compareLead, complaintQuotes, focusComplaint, reviewsAbout, type ComplaintFact } from "./compare";
+import { percent, percentPoints, shortDate } from "./format";
 import { mapsLink } from "./links";
 import { complaintCount, type RankedLead } from "./stats";
 
 export const CSV_COLUMNS = [
+  "Rank",
   "Business",
   "Phone",
   "Website",
   "Address",
   "Google Maps link",
+  "Google reviews",
+  "Search",
+  "Checked on",
   "Period",
   "Rates cover reviews since",
+  "Reviews in the period",
+  "Key fact",
   "Complaint",
   "Complaint share of bad reviews (%)",
   "Bad reviews with this complaint",
@@ -45,6 +51,10 @@ export const CSV_COLUMNS = [
 
 type Options = {
   ranked: RankedLead[];
+  /** "Plumbers in Austin, TX", so rows from several searches keep their context in one file. */
+  search: string;
+  /** When the search ran, ISO. */
+  checkedOn: string;
   /** The chosen complaint's id, or null for each business's own top complaint. */
   complaint: string | null;
   /** "6 months". */
@@ -68,25 +78,40 @@ export function businessesPerComplaint(ranked: RankedLead[]): Map<string, number
 }
 
 // The same precision as the page: one decimal below 10%, whole from 10% up (lib/format.ts percentPoints).
+/**
+ * The one sentence a message can be built on, for mail merge with no AI and as context for an AI tool:
+ * "53% (20 of 38) of their bad reviews are about missed arrivals, against 17% for competitors."
+ */
+export function keyFact(c: ComplaintFact): string {
+  const head = `${percent(c.share)} (${c.count} of ${c.of}) of their bad reviews are about ${c.short.toLowerCase()}`;
+  return c.others === null ? `${head}.` : `${head}, against ${percent(c.others)} for competitors.`;
+}
+
 const whole = (share: number | null) => (share === null ? "" : String(percentPoints(share)));
 const stars = (rating: number | null) => (rating === null ? "" : rating.toFixed(1));
 
 /** One row per exported business, in the column order of CSV_COLUMNS. */
-export function leadRows({ ranked, complaint, label, allowed }: Options): string[][] {
-  return exportedLeads(ranked, complaint).map((target) => {
+export function leadRows({ ranked, search, checkedOn, complaint, label, allowed }: Options): string[][] {
+  return exportedLeads(ranked, complaint).map((target, i) => {
     const b = target.lead.business;
     const cmp = compareLead(target, ranked, complaint);
     const c = focusComplaint(cmp, complaint)?.fact ?? null;
     const quotes = c ? complaintQuotes(target.lead, reviewsAbout(target, c.name), c.name, allowed, 3) : [];
     const praise = cmp.strengths[0];
     return [
+      String(i + 1),
       b.name,
       b.phone ?? "",
       b.website ?? "",
       b.address ?? "",
       mapsLink(b),
+      String(b.reviewCount),
+      search,
+      shortDate(checkedOn),
       `Last ${label}`,
       cmp.since ? shortDate(cmp.since) : "",
+      String(cmp.bad.of),
+      c ? keyFact(c) : "",
       c?.short ?? "",
       c ? whole(c.share) : "",
       c ? String(c.count) : "",

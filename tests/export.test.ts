@@ -31,7 +31,7 @@ describe("lead export", () => {
 
   it("fills every column with evidence, numbers in their own columns, and no drafted text", async () => {
     const { ranked, allowed } = await sample();
-    const rows = leadRows({ ranked, complaint: null, label: "6 months", allowed });
+    const rows = leadRows({ ranked, search: "Plumbers in Austin, TX", checkedOn: "2026-11-27T10:00:00Z", complaint: null, label: "6 months", allowed });
     expect(rows.length).toBe(exportedLeads(ranked, null).length);
     for (const row of rows) expect(row).toHaveLength(CSV_COLUMNS.length);
     const at = (name: (typeof CSV_COLUMNS)[number]) => CSV_COLUMNS.indexOf(name);
@@ -40,6 +40,10 @@ describe("lead export", () => {
     expect(row[at("Complaint share of bad reviews (%)")]).toMatch(/^\d+(\.\d)?$/);
     expect(Number(row[at("Bad reviews with this complaint")])).toBeLessThanOrEqual(Number(row[at("Bad reviews")]));
     expect(row[at("Google Maps link")]).toContain("query_place_id=");
+    expect(row[at("Rank")]).toBe(String(rows.indexOf(row) + 1));
+    expect(row[at("Search")]).toBe("Plumbers in Austin, TX");
+    expect(row[at("Checked on")]).toBe("Nov 27, 2026");
+    expect(row[at("Key fact")]).toMatch(/^\d+(\.\d)?% \(\d+ of \d+\) of their bad reviews are about .+\.$/);
     expect(CSV_COLUMNS.join(" ")).not.toMatch(/email|draft|text message/i);
   });
 
@@ -48,7 +52,7 @@ describe("lead export", () => {
     expect(csvCell("=HYPERLINK(\"x\")")).toBe('"\'=HYPERLINK(""x"")"');
     expect(csvCell("-5 stars")).toBe("\"'-5 stars\"");
     const file = toCsv([["a", "b"]]);
-    expect(file.startsWith("﻿\"Business\"")).toBe(true);
+    expect(file.startsWith("﻿\"Rank\"")).toBe(true);
     expect(file.endsWith('"a","b"\r\n')).toBe(true);
   });
 
