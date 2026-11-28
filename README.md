@@ -1,7 +1,7 @@
 <div align="center">
   <img src="public/one-star-lead-logo.png" alt="One Star Lead logo" width="72">
   <h1>One Star Lead</h1>
-  <p><strong>Find local businesses with unhappy customers. See what they complain about and how they compare.</strong><br>
+  <p><strong>Find local businesses with unhappy customers. Their customers left one star. You are left with the lead.</strong><br>
   An open source lead finder for freelancers and agencies who sell to local businesses. Free and easy to customize.</p>
   <p>
     <a href="https://one-star-lead.vercel.app">Live demo</a> ·

@@ -62,3 +62,8 @@ export function chip(active: boolean): string {
 }
 
 export const card = "min-w-0 rounded-[8px] border border-rule bg-white";
+
+/** The results table's columns (app/ui/results-view.tsx), shared with the home page preview. Here, not in the
+ * client component, so a server page gets the class names and not a client reference. */
+export const GRID =
+  "@xl:grid-cols-[1.5rem_minmax(0,1.1fr)_11.5rem_minmax(0,1fr)_1rem] @3xl:grid-cols-[1.5rem_minmax(0,1fr)_7.5rem_11.5rem_minmax(0,1fr)_1rem] @4xl:grid-cols-[1.5rem_minmax(0,1fr)_7.5rem_12rem_minmax(0,1fr)_5rem_1rem]";

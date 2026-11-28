@@ -7,11 +7,12 @@ import { Brand } from "./ui/nav";
 import { visibleEntries } from "@/lib/recent";
 import { loadSearches } from "./ui/shell";
 import { RatingTrend } from "./ui/results-view";
+import { percent } from "@/lib/format";
 import { MixBar } from "./ui/review-mix";
 import { SearchForm } from "./ui/search-form";
 import { AccountStatus } from "./ui/account";
 import { signInOn } from "@/lib/context-sign-in";
-import { button, chip, text } from "./ui/styles";
+import { button, chip, GRID, text } from "./ui/styles";
 
 /** Ready examples. Each opens its saved results page, which offers to run the search when nothing is saved yet. */
 const EXAMPLES = [
@@ -20,55 +21,58 @@ const EXAMPLES = [
   { business: "electricians", city: "Perth, Australia" },
 ];
 
-/** Made-up rows for the preview of a results page. Not real businesses. */
+/** Made-up rows for the preview of a results page, in its columns. Not real businesses. */
 const PREVIEW = [
   {
     name: "Maple Lane Roofer",
     allTime: 4.2,
+    reviews: 1240,
     recent: 2.7,
-    good: 22,
-    neutral: 3,
+    good: 38,
+    neutral: 6,
     bad: 54,
-    share: "55%",
-    complaint: "Missed arrivals",
-    of: "34 of 54",
+    complaint: "Price surprises",
+    count: 34,
+    replied: 9,
   },
   {
     name: "Metro Roofer",
     allTime: 4.8,
+    reviews: 612,
     recent: 3.1,
-    good: 31,
-    neutral: 2,
+    good: 33,
+    neutral: 3,
     bad: 32,
-    share: "47%",
     complaint: "Unanswered calls",
-    of: "17 of 32",
+    count: 17,
+    replied: 4,
   },
   {
     name: "Fairway Roofer",
     allTime: 4.7,
+    reviews: 388,
     recent: 3.7,
     good: 40,
     neutral: 3,
     bad: 21,
-    share: "33%",
     complaint: "Slow work",
-    of: "17 of 21",
+    count: 17,
+    replied: 12,
   },
 ];
 
 const STEPS = [
   {
-    title: "Search a trade and a city",
-    body: "The app reads the newest reviews of up to 20 local businesses.",
+    title: "Search for a trade or business in a city",
+    body: "The app reads the reviews of matching local businesses.",
   },
   {
-    title: "See what goes wrong",
-    body: "Bad reviews are grouped into complaints, such as missed arrivals or slow work.",
+    title: "See what customers are saying",
+    body: "Bad reviews are grouped into complaints, such as price surprises or slow work.",
   },
   {
     title: "Take your leads with you",
-    body: "Download them as a spreadsheet, or copy them into ChatGPT or Claude.",
+    body: "Download them as a spreadsheet, or copy them as Markdown for your AI agent.",
   },
 ];
 
@@ -87,9 +91,14 @@ const STEPS = [
  * The search form, filled from `?business=&city=` when a visitor comes back from signing in to search. Filling it runs
  * nothing: the search still waits for a click.
  */
-async function HomeSearch({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+async function HomeSearch({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const params = await searchParams;
-  const one = (v: string | string[] | undefined) => (typeof v === "string" ? v.slice(0, 80) : undefined);
+  const one = (v: string | string[] | undefined) =>
+    typeof v === "string" ? v.slice(0, 80) : undefined;
   return <SearchForm business={one(params.business)} city={one(params.city)} />;
 }
 
@@ -149,7 +158,7 @@ function Landing({
           <span className="text-[#c8372d]">unhappy customers</span>
         </h1>
         <p className={`${text.body} mt-4 max-w-[460px] text-balance`}>
-          See what they complain about and how they compare.
+          Their customers left one star. You are left with the lead.
         </p>
 
         <div className="mt-9 w-full max-w-[680px] text-left">
@@ -217,46 +226,111 @@ function Preview() {
       aria-label="What a search returns"
       className="border-t border-rule bg-panel px-(--gutter) py-10"
     >
-      <div className="mx-auto max-w-[760px] overflow-hidden rounded-[10px] border border-rule bg-white shadow-[0_12px_32px_rgba(16,24,40,0.08)]">
+      <div className="@container mx-auto max-w-[920px] overflow-hidden rounded-[10px] border border-rule bg-white shadow-[0_12px_32px_rgba(16,24,40,0.08)]">
         <div className="flex items-center justify-between gap-3 border-b border-rule px-4 py-2.5">
           <span className="text-small font-mono text-muted">[ PREVIEW ]</span>
           <span className={`${text.meta} truncate`}>
-            Roofers in Denver, CO · last 6 months · made-up data
+            Roofers in Denver, CO · last 6 months
           </span>
         </div>
+        {/* The results table's heading row and columns (app/ui/results-view.tsx), without links or hover cards. */}
+        <div
+          aria-hidden
+          className={`${text.head} hidden items-center gap-4 border-b border-rule px-4 py-2 @xl:grid ${GRID}`}
+        >
+          <span className="figures">#</span>
+          <span>Business</span>
+          <span className="hidden truncate @3xl:block">Recent rating</span>
+          <span className="truncate">Reviews</span>
+          <span className="truncate">Top complaint</span>
+          <span className="hidden truncate text-right @4xl:block">Replied</span>
+          <span />
+        </div>
         <ol aria-hidden>
-          {PREVIEW.map((r, i) => (
-            <li
-              key={r.name}
-              className="flex items-center gap-4 border-b border-rule px-4 py-3 last:border-b-0"
-            >
-              <span className="figures text-small w-3 text-muted">{i + 1}</span>
-              <span className="min-w-0 flex-1">
-                <span className="text-body block truncate font-semibold text-ink">
-                  {r.name}
-                </span>
-                <span className={`${text.meta} block truncate @xl:hidden`}>
-                  {r.complaint} · {r.of}
-                </span>
-              </span>
-              <span className="hidden w-24 @lg:block">
-                <RatingTrend allTime={r.allTime} recent={r.recent} />
-              </span>
-              <span className="figures text-body hidden w-36 items-center gap-2 @md:flex">
-                <MixBar
-                  good={r.good}
-                  neutral={r.neutral}
-                  bad={r.bad}
-                  className="w-12 shrink-0"
-                />
-                <span className="font-semibold text-ink">{r.bad} bad</span>
-              </span>
-              <span className="text-body hidden w-40 truncate text-copy @xl:block">
-                {r.complaint}{" "}
-                <span className="text-small text-muted">{r.of}</span>
-              </span>
-            </li>
-          ))}
+          {PREVIEW.map((r, i) => {
+            const share = percent(r.bad / (r.good + r.neutral + r.bad));
+            return (
+              <li
+                key={r.name}
+                className="border-b border-rule px-4 last:border-b-0"
+              >
+                <div
+                  className={`hidden min-h-14 items-center gap-4 py-2 @xl:grid ${GRID}`}
+                >
+                  <span className="figures text-small text-muted">{i + 1}</span>
+                  <span className="min-w-0">
+                    <span className="text-body block truncate font-semibold text-ink">
+                      {r.name}
+                    </span>
+                    <span className={`${text.meta} figures block truncate`}>
+                      {r.allTime.toFixed(1)}★ ·{" "}
+                      {r.reviews.toLocaleString("en-US")} Google reviews
+                    </span>
+                  </span>
+                  <span className="hidden min-w-0 @3xl:block">
+                    <RatingTrend allTime={r.allTime} recent={r.recent} />
+                  </span>
+                  <span className="flex min-w-0 items-center gap-2.5 whitespace-nowrap">
+                    <MixBar
+                      good={r.good}
+                      neutral={r.neutral}
+                      bad={r.bad}
+                      className="w-14 shrink-0 @4xl:w-16"
+                    />
+                    <span className="figures text-body truncate">
+                      <span className="font-semibold text-ink">
+                        {r.bad} bad
+                      </span>
+                      <span className="text-muted"> · {share}</span>
+                    </span>
+                  </span>
+                  <span className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
+                    <span className="text-body truncate text-ink">
+                      {r.complaint}
+                    </span>
+                    <span className="figures text-small shrink-0 text-muted">
+                      {r.count} of {r.bad}
+                    </span>
+                  </span>
+                  <span className="figures text-body hidden justify-end whitespace-nowrap text-copy @4xl:flex">
+                    {r.replied} of {r.bad}
+                  </span>
+                  <span />
+                </div>
+                {/* Narrow: a two-line card, as on the results page. */}
+                <div className="py-3 @xl:hidden">
+                  <div className="flex items-baseline gap-2">
+                    <span className="figures text-small text-muted">
+                      {i + 1}
+                    </span>
+                    <span className="text-body min-w-0 flex-1 truncate font-semibold text-ink">
+                      {r.name}
+                    </span>
+                    <span className="shrink-0">
+                      <RatingTrend allTime={r.allTime} recent={r.recent} />
+                    </span>
+                  </div>
+                  <div className="mt-2 flex items-center gap-2.5 pl-5">
+                    <MixBar
+                      good={r.good}
+                      neutral={r.neutral}
+                      bad={r.bad}
+                      className="min-w-0 flex-1"
+                    />
+                    <span className="figures text-small shrink-0">
+                      <span className="font-semibold text-ink">
+                        {r.bad} bad
+                      </span>
+                      <span className="text-muted"> · {share}</span>
+                    </span>
+                  </div>
+                  <p className="text-small mt-1 truncate pl-5 text-copy">
+                    {r.complaint} · {r.count} of {r.bad}
+                  </p>
+                </div>
+              </li>
+            );
+          })}
         </ol>
       </div>
     </section>

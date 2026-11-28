@@ -16,12 +16,18 @@ const outfit = Outfit({
 
 const title = "One Star Lead";
 const description =
-  "Find local businesses with unhappy customers. See what they complain about and how they compare.";
+  "Find local businesses with unhappy customers. Their customers left one star. You are left with the lead.";
+
+// metadataBase makes the preview image's address absolute. On Vercel it is the production domain, which Vercel sets on
+// every deployment (VERCEL_PROJECT_PRODUCTION_URL, without https://). Elsewhere, link previews need the copy's address.
+const vercel = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
 
 export const metadata: Metadata = {
+  metadataBase: new URL(vercel ? `https://${vercel.replace(/^https?:\/\//, "")}` : "http://localhost:3000"),
   title,
   description,
   openGraph: { siteName: title, type: "website", title, description },
+  twitter: { card: "summary_large_image", title, description },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

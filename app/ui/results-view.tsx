@@ -57,7 +57,7 @@ import { TrendBadge } from "./trend-badge";
 import { PeriodSelect } from "./period-select";
 import { readMore } from "./reading";
 import { MIX_COLORS, MixBar } from "./review-mix";
-import { button, card, chip, hover, link, text } from "./styles";
+import { button, card, chip, GRID, hover, link, text } from "./styles";
 
 type Props = {
   result: SearchResult;
@@ -84,8 +84,6 @@ type Props = {
  * or widened. Below 36rem each business is a two-line card. From 36rem: business, reviews and top complaint, the
  * columns that decide a lead. Rating joins at 48rem, owner replies at 56rem. Every cell is one line and truncates.
  */
-const GRID =
-  "@xl:grid-cols-[1.5rem_minmax(0,1.1fr)_11.5rem_minmax(0,1fr)_1rem] @3xl:grid-cols-[1.5rem_minmax(0,1fr)_7.5rem_11.5rem_minmax(0,1fr)_1rem] @4xl:grid-cols-[1.5rem_minmax(0,1fr)_7.5rem_12rem_minmax(0,1fr)_5rem_1rem]";
 
 /**
  * Reads and writes the period, complaint and review range in the page address, so a bookmark or a shared link keeps
