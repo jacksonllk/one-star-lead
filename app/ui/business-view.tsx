@@ -1,45 +1,39 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
+import { leadBrief } from "@/lib/brief";
+import {
+  compareLead,
+  complaintQuotes,
+  focusComplaint,
+  standing,
+  standingWords,
+  type Standing,
+} from "@/lib/compare";
 import { websiteDomain } from "@/lib/filter";
+import { approxDate, percent, shortDate } from "@/lib/format";
 import { mapsLink } from "@/lib/links";
-import { ago, approxDate, percent, shortDate } from "@/lib/format";
-import { fillDrafts, topComplaint } from "@/lib/pitch";
 import { allowedNames } from "@/lib/names";
 import { replyWords, reviewWords } from "@/lib/quotes";
 import { inRange } from "@/lib/range";
 import type { SearchResult } from "@/lib/search";
-import {
-  leadStats,
-  periodLabel,
-  periodsFor,
-  praiseOfOthers,
-  rankForPeriod,
-  STANDS_OUT,
-} from "@/lib/stats";
-import type { BusinessType, PitchTheme } from "@/lib/themes";
+import { leadStats, periodLabel, periodsFor, rankForPeriod } from "@/lib/stats";
+import type { BusinessType } from "@/lib/themes";
 import type { Review } from "@/lib/types";
-import { CopyButton } from "./copy-button";
-import { Marked } from "./marked";
+import { copyText } from "./copy-button";
 import { HoverCard } from "./hover-card";
-import { PeriodSelect } from "./period-select";
-import {
-  CoverageNote,
-  FALL,
-  ratingDelta,
-  trendWords,
-  useListParams,
-} from "./results-view";
-import { TrendBadge } from "./trend-badge";
+import { Marked } from "./marked";
 import { PageBar } from "./nav";
-import { SoftLink } from "./soft-link";
+import { PeriodSelect } from "./period-select";
+import { InfoTip } from "./info-tip";
+import { CoverageNote, PartialMark, useListParams } from "./results-view";
 import { button, card, link, text } from "./styles";
 import { Toast, useToast } from "./toast";
 
 type Props = {
   result: SearchResult;
-  /** The search's name, for the top bar. */
+  /** The search's name, for the top bar and the summary ("Plumbers in Austin, TX"). */
   title: string;
   type: BusinessType;
   index: number;
@@ -47,32 +41,30 @@ type Props = {
   defaultPeriod: number;
   reviewsPulled: number;
   limited: boolean;
-  senderName: string;
   /** The results page's starting review range, so Previous and Next follow the same list. */
   minReviews: number;
   maxReviews: number;
 };
 
-/** One complaint group: the bad reviews that mention it, and its pitch when a tool can fix it. */
-type Group = {
-  id: string;
-  name: string;
-  /** The theme's full name, as review labels store it. Empty for "Other complaints". */
-  themeName: string;
-  count: number;
-  reviews: Review[];
-  theme: PitchTheme | null;
-};
-
-/** The "Other complaints" group: bad reviews that match no complaint. */
+/** "Other complaints": bad reviews that match no complaint. */
 const OTHER = "other";
 
+/** One colour rule for every comparison on the page: green better than the others, red worse, ink level. */
+const TONE: Record<Standing, string> = {
+  better: "text-[#067647]",
+  worse: "text-[#b42318]",
+  level: "text-ink",
+};
+
 /**
- * One business, in the order a user works (mockup: oss-app-notes/one-star-lead-notes/mockups/05-business-page-v2.html):
- * 1. The header says why it is a lead, in one sentence, and how to reach it.
- * 2. Left, "Choose what to pitch": its bad reviews grouped by complaint. Opening a group chooses it and lists every
- *    review in it. Right, "Copy and send": the drafts written from that choice, in the chosen colour, kept in view.
- * 3. "Review stats" across the bottom: the numbers and what customers praise, for checking.
+ * One business, in the order a marketer decides whether to contact it (ui-base.md, Detail pages):
+ * 1. The header: the name, one line comparing bad reviews, owner replies and the rating with competitors, the
+ *    labelled contact line, and the period and "Copy for AI" at the top right like the results page's actions.
+ * 2. "Complaints": one row per complaint, this business against the competitor average. The
+ *    complaint the page leads with comes first and open: the one chosen on the results page, else their biggest
+ *    weakness (lib/compare.ts focusComplaint), tagged.
+ * 3. "Compliments": the same table, for good reviews.
+ * Every comparison uses one colour rule (TONE). Every share shows its % first, then the counts.
  */
 export function BusinessView({
   result,
@@ -83,7 +75,6 @@ export function BusinessView({
   defaultPeriod,
   reviewsPulled,
   limited,
-  senderName,
   minReviews,
   maxReviews,
 }: Props) {
@@ -103,8 +94,9 @@ export function BusinessView({
     () => leadStats(lead, type, now, period),
     [lead, type, now, period],
   );
-  // Previous and Next follow the results list: inside the review range, businesses with bad reviews only.
-  const ranked = useMemo(
+  // Every business checked in the range is the comparison's base. "Lead N of M" counts the results list, which shows
+  // only businesses with bad reviews.
+  const checked = useMemo(
     () =>
       rankForPeriod(
         result.leads.filter((l) => inRange(l.business.reviewCount, range)),
@@ -112,99 +104,75 @@ export function BusinessView({
         now,
         period,
         complaint,
-      ).filter((r) => r.stats.bad > 0),
+      ),
     [result, type, now, period, complaint, range],
   );
+  const ranked = checked.filter((r) => r.stats.bad > 0);
   const position = ranked.findIndex((r) => r.lead.index === index);
-  const prev = position >= 0 ? ranked[position - 1]?.lead : undefined;
-  const next = position >= 0 ? ranked[position + 1]?.lead : undefined;
   const pathname = usePathname();
   const listPath = pathname.slice(0, pathname.lastIndexOf("/"));
   const b = lead.business;
-  const total = stats.badWithText.length;
   const allowed = useMemo(
     () => allowedNames([lead.business.name, result.city]),
     [lead, result.city],
   );
+  const { toast, notify, dismiss } = useToast();
 
-  // Every complaint with at least one review, most first, then the reviews that match none.
-  const groups = useMemo((): Group[] => {
-    const known = new Set(stats.themes.themes.map((t) => t.name));
-    const list: Group[] = stats.themes.themes
-      .filter((t) => t.count > 0)
-      .map((t) => ({
-        id: t.id,
-        name: t.short,
-        themeName: t.name,
-        count: t.count,
-        reviews: stats.badWithText.filter((r) =>
-          lead.labels[r.id]?.includes(t.name),
-        ),
-        theme: t.pitch
-          ? (type.themes.find((p) => p.id === t.id) ?? null)
-          : null,
-      }));
-    const other = stats.badWithText.filter(
-      (r) => !(lead.labels[r.id] ?? []).some((n) => known.has(n)),
+  const target = checked.find((r) => r.lead.index === index) ?? { lead, stats };
+  const cmp = compareLead(target, checked, complaint);
+  const known = new Set(stats.themes.themes.map((t) => t.name));
+  const unmatched = stats.badWithText.filter(
+    (r) => !(lead.labels[r.id] ?? []).some((n) => known.has(n)),
+  );
+  // The page leads with one complaint: the one chosen on the results page, else their biggest weakness against
+  // competitors (lib/compare.ts focusComplaint). The copy and the CSV lead with the same one.
+  const focus = focusComplaint(cmp, complaint);
+  const focusReviews = focus
+    ? stats.badWithText.filter((r) =>
+        lead.labels[r.id]?.includes(focus.fact.name),
+      )
+    : [];
+  const [openComplaint, setOpenComplaint] = useState<string | null>(
+    focus?.fact.id ?? null,
+  );
+  const [openPraise, setOpenPraise] = useState<string | null>(null);
+
+  const copyForAi = async () => {
+    const quotes = focus
+      ? complaintQuotes(lead, focusReviews, focus.fact.name, allowed, 3)
+      : [];
+    const brief = leadBrief({
+      business: b,
+      search: title,
+      label,
+      cmp,
+      chosen: complaint,
+      quotes,
+    });
+    notify(
+      (await copyText(brief)) ? "Copied for AI." : "Copy failed. Try again.",
     );
-    if (other.length > 0)
-      list.push({
-        id: OTHER,
-        name: "Other complaints",
-        themeName: "",
-        count: other.length,
-        reviews: other,
-        theme: null,
-      });
-    return list;
-  }, [stats, lead, type]);
-
-  // The group chosen first: the complaint picked on the results page, else the biggest one a tool can fix.
-  const first =
-    groups.find((g) => g.id === complaint && g.theme) ??
-    groups.find((g) => g.theme) ??
-    groups[0];
-  const [picked, setPicked] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState(true);
-  const chosen = groups.find((g) => g.id === picked) ?? first;
-  const choose = (id: string) => {
-    if (id === chosen?.id) setExpanded(!expanded);
-    else {
-      setPicked(id);
-      setExpanded(true);
-    }
   };
-  const drafts =
-    chosen?.theme && stats.enough
-      ? fillDrafts({ theme: chosen.theme, count: chosen.count }, total, {
-          recentMonths: period,
-          senderName,
-        })
-      : null;
 
-  // Each praise next to the other businesses in the search: above or below their average by 10 points or more.
-  const praise = useMemo(() => {
-    const others = praiseOfOthers(result.leads, index, now, period);
-    return {
-      others,
-      rows: stats.praise.themes.map((t) => {
-        const theirs = others.share(t.id);
-        const gap = theirs === null ? 0 : t.share - theirs;
-        const vs: "above" | "below" | "avg" =
-          theirs !== null &&
-          t.count >= STANDS_OUT.minCount &&
-          gap >= STANDS_OUT.points
-            ? "above"
-            : theirs !== null && -gap >= STANDS_OUT.points
-              ? "below"
-              : "avg";
-        return { ...t, theirs, vs };
-      }),
-    };
-  }, [result.leads, index, now, period, stats]);
-  const { toast, notify } = useToast();
-  // The header names a top complaint only when one clearly leads (topComplaint in lib/pitch.ts).
-  const top = topComplaint(stats.themes.themes);
+  const badTone = standing(cmp.bad.share, cmp.bad.others, false);
+  // The bad share, the rating and the compliments cover only the reviews read in full. When those start after the
+  // period's start (a busy business on the demo), the figures carry an ⓘ and their card names the start day once.
+  // In a card whose figures start late, the warning line names the date once, so the sentences under it refer back.
+  const window = cmp.since ? "in that time" : `in the last ${label}`;
+  const sameWindow = cmp.since ? "in the same time" : `in the last ${label}`;
+  // When the newest reviews read stop short of the period's start, the figures built on them carry an ⓘ and their
+  // card says why, in one place: the sentence below.
+  const shortRead: ReactNode = cmp.since ? (
+    limited ? (
+      <>
+        The demo only looks back to {shortDate(cmp.since)}. Deploy your own copy
+        for up to {reviewsPulled.toLocaleString("en-US")} reviews.
+      </>
+    ) : (
+      `This app reads up to ${reviewsPulled.toLocaleString("en-US")} reviews per business, which here go back to ${shortDate(cmp.since)}.`
+    )
+  ) : null;
+  const domain = websiteDomain(b.website);
 
   return (
     <>
@@ -215,530 +183,554 @@ export function BusinessView({
         ]}
       />
       <div className="@container mx-auto w-full max-w-[1200px] px-(--gutter) pt-3 pb-10">
-        {/* 1. Why this business is a lead, and how to reach it. */}
+        {/* 1. Who they are, why they matter, how to reach them, and the page's actions. */}
         <header>
-          <div className="flex items-start gap-6">
-            {/* The name truncates, so Previous and Next stay at the top right at any width. */}
-            <div className="min-w-0 flex-1">
-              {position >= 0 && (
-                <p className={`${text.head} figures`}>
-                  Lead {position + 1} of {ranked.length}
-                </p>
-              )}
-              <h1 className={`${text.title} mt-0.5 truncate`}>{b.name}</h1>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <StepLink
-                href={prev ? `${listPath}/${prev.index}${query}` : null}
-                label="Previous"
-              />
-              <StepLink
-                href={next ? `${listPath}/${next.index}${query}` : null}
-                label="Next"
-              />
-            </div>
-          </div>
-          {/* Why it is a lead, across the full width, then how to reach it on one labelled line. */}
-          <p className="text-heading figures mt-2 text-ink">
-            {stats.bad === 0 ? (
-              `No bad reviews in the last ${label}.`
-            ) : (
-              <>
-                <span className="font-semibold text-[#b42318]">
-                  {stats.bad} bad {stats.bad === 1 ? "review" : "reviews"}
-                </span>{" "}
-                in the last {label}.{top && total > 0 && " "}
-                {top?.kind === "one" && (
-                  <>
-                    The top complaint is {top.theme.short.toLowerCase()}:{" "}
-                    <b className="font-semibold whitespace-nowrap">
-                      {top.theme.count} of {total}
-                    </b>
-                    .
-                  </>
-                )}
-                {top?.kind === "tie" && (
-                  <>
-                    The top complaints are{" "}
-                    {top.themes.map((x) => x.short.toLowerCase()).join(" and ")}
-                    :{" "}
-                    <b className="font-semibold whitespace-nowrap">
-                      {top.themes[0].count} each of {total}
-                    </b>
-                    .
-                  </>
-                )}
-                {top?.kind === "none" &&
-                  "The complaints are all different: none appears in more than 1 bad review."}
-              </>
-            )}
-          </p>
-          <dl
-            className={`${text.body} mt-1.5 flex flex-wrap items-baseline gap-x-5 gap-y-1`}
-          >
-            <ContactItem label="Phone">
-              {b.phone ? (
-                <a
-                  href={`tel:${b.phone.replace(/[^+\d]/g, "")}`}
-                  className={`${link} figures`}
-                >
-                  {b.phone}
-                </a>
-              ) : (
-                <span className="text-muted">Not listed</span>
-              )}
-            </ContactItem>
-            <ContactItem label="Website">
-              {b.website ? (
-                <a
-                  href={b.website}
-                  target="_blank"
-                  rel="noreferrer"
-                  className={link}
-                >
-                  {websiteDomain(b.website) ?? b.website}
-                </a>
-              ) : (
-                <span className="text-muted">Not listed</span>
-              )}
-            </ContactItem>
-            <ContactItem label="Address">
-              <a
-                href={mapsLink(b)}
-                target="_blank"
-                rel="noreferrer"
-                className={link}
-              >
-                {shortAddress(b.address, b.name) ?? "Open in Google Maps"}
-              </a>
-            </ContactItem>
-          </dl>
-        </header>
-
-        {/* 2. The numbers behind the lead, then what customers dislike and like, before the work. */}
-        <section
-          aria-label="Review statistics"
-          className="mt-5 min-w-0 rounded-[8px] border border-rule bg-panel"
-        >
-          <div className="flex items-start gap-3 px-4 pt-3 pb-2.5">
-            {/* The title and its note wrap in the space left, so the period stays at the top right at any width. */}
-            <div className="flex min-h-7 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-              <h2 className={text.card}>Review statistics</h2>
-              {stats.partial && stats.coverageStart && (
-                <span className={text.meta}>
-                  <span>
-                    <CoverageNote
-                      stats={stats}
-                      limited={limited}
-                      reviewsPulled={reviewsPulled}
-                    />
-                  </span>
-                </span>
-              )}
-            </div>
-            <span className="shrink-0">
+          {position >= 0 && (
+            <p className={`${text.head} figures`}>
+              Lead {position + 1} of {ranked.length}
+            </p>
+          )}
+          <div className="mt-0.5 flex items-center gap-6">
+            <h1 className={`${text.title} min-w-0 flex-1 truncate`}>
+              {b.name}
+            </h1>
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
               <PeriodSelect
                 periods={periodsFor(limited)}
                 value={period}
                 onChange={(p) => set({ period: p })}
                 small
               />
+              <button
+                type="button"
+                onClick={copyForAi}
+                className={button.primaryXs}
+              >
+                <span className="btn-label">Copy for AI</span>
+              </button>
+            </div>
+          </div>
+
+          <p className="text-small figures mt-2 flex flex-wrap gap-x-5 gap-y-1">
+            {b.phone && (
+              <Contact label="Phone">
+                <a
+                  href={`tel:${b.phone.replace(/[^+\d]/g, "")}`}
+                  className={link}
+                >
+                  {b.phone}
+                </a>
+              </Contact>
+            )}
+            {b.website && (
+              <Contact label="Website">
+                <a
+                  href={b.website}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={link}
+                >
+                  {domain ?? b.website}
+                </a>
+              </Contact>
+            )}
+            <Contact label="Address">
+              <a
+                href={mapsLink(b)}
+                target="_blank"
+                rel="noreferrer"
+                className={link}
+              >
+                {b.address ?? "Open in Google Maps"}
+              </a>
+            </Contact>
+          </p>
+
+          {stats.partial && !limited && (
+            <p className={`${text.meta} mt-2`}>
+              <CoverageNote
+                stats={stats}
+                limited={limited}
+                reviewsPulled={reviewsPulled}
+              />
+            </p>
+          )}
+        </header>
+
+        {/* 2. The headline section: four figures against competitors, each with words saying better, worse or the same. */}
+        <section aria-labelledby="compare" className={`mt-6 ${card}`}>
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 rounded-t-[7px] border-b border-rule bg-panel px-4 py-3">
+            <h2 id="compare" className={`${text.card} min-w-0 flex-1`}>
+              How they compare with competitors
+            </h2>
+            <span className={`${text.meta} figures`}>
+              {cmp.othersCount === 0
+                ? "No other businesses in this search to compare against"
+                : `Compared against ${cmp.othersCount} other ${cmp.othersCount === 1 ? "business" : "businesses"} in this search`}
             </span>
           </div>
-          {/* One quiet row of four facts, then praise in two columns, so the section stays short on a wide screen. */}
-          <dl className="figures mx-4 grid grid-cols-2 overflow-hidden rounded-[6px] border border-rule bg-white @3xl:grid-cols-4">
-            <Fact
-              label="Rating"
-              note={
-                b.rating !== null
-                  ? `${b.rating.toFixed(1)}★ all time`
-                  : "No all-time rating"
-              }
-            >
-              {stats.rating === null ? (
-                <span className="text-muted">No reviews</span>
-              ) : (
-                <span className="inline-flex items-center gap-1.5">
-                  {stats.rating.toFixed(1)}★
-                  <HoverCard
-                    width={260}
-                    card={
-                      <RatingCard
-                        recent={stats.rating}
-                        allTime={b.rating}
-                        label={label}
-                      />
-                    }
-                  >
-                    <span tabIndex={0} className="inline-flex">
-                      <TrendBadge
-                        delta={ratingDelta(b.rating, stats.rating)}
-                        threshold={-FALL}
-                        describe={trendWords(
-                          ratingDelta(b.rating, stats.rating),
-                          b.rating,
-                        )}
-                      />
-                    </span>
-                  </HoverCard>
-                </span>
-              )}
-            </Fact>
-            <Fact
+          <div className="figures grid grid-cols-2 @3xl:grid-cols-4">
+            <Cell
               label="Bad reviews"
-              note={`${stats.rateBad} of ${stats.total} reviews`}
-            >
-              {percent(stats.badShare)}
-            </Fact>
-            <Fact
-              label="Owner replied"
-              note={
-                stats.bad === 0
-                  ? "No bad reviews to reply to"
-                  : `${stats.ownerReplied} of ${stats.bad} bad reviews`
-              }
-            >
-              {stats.bad === 0 ? (
-                <span className="text-muted">–</span>
-              ) : (
-                percent(stats.ownerReplied / stats.bad)
-              )}
-            </Fact>
-            <Fact
-              label="Latest bad review"
-              note={
-                stats.latestBad
-                  ? shortDate(stats.latestBad)
-                  : `None in ${label}`
-              }
-            >
-              {stats.latestBad ? (
-                ago(stats.latestBad, now)
-              ) : (
-                <span className="text-muted">–</span>
-              )}
-            </Fact>
-          </dl>
-
-          {/* What customers dislike and like: one bar each, side by side, red shades and green shades. Each part opens a hover card. */}
-          <div className="grid grid-cols-1 gap-x-8 gap-y-2.5 px-4 pt-3 pb-3.5 @3xl:grid-cols-2">
-            <BarLine
-              title="What customers dislike"
-              empty={
-                total === 0
-                  ? `No bad reviews with text in the last ${label}.`
-                  : null
-              }
-              parts={groups.map((g, i) => ({
-                id: g.id,
-                weight: g.count,
-                color: g.id === OTHER ? OTHER_GREY : shade(REDS, i),
-                label: `${g.name}: ${g.count} of ${total} bad reviews`,
-                card: (
-                  <ComplaintCard
-                    group={g}
-                    color={g.id === OTHER ? OTHER_GREY : shade(REDS, i)}
-                    total={total}
-                  />
-                ),
-              }))}
+              counts={`${cmp.bad.count} of ${cmp.bad.of} reviews`}
+              shortRead={shortRead}
+              figure={cmp.bad.share === null ? "–" : percent(cmp.bad.share)}
+              tone={badTone}
+              others={cmp.bad.others === null ? null : percent(cmp.bad.others)}
+              lines={[
+                cmp.bad.share === null
+                  ? `This business has no reviews in the last ${label}.`
+                  : `This business had ${percent(cmp.bad.share)} (${cmp.bad.count} of ${cmp.bad.of}) bad reviews ${window}.`,
+                cmp.bad.others === null
+                  ? null
+                  : `The average competitor had ${percent(cmp.bad.others)} bad reviews ${sameWindow}.`,
+              ]}
             />
-            <BarLine
-              title="What customers like"
-              empty={
-                stats.praise.read === 0
-                  ? `No good reviews with 8 or more words in the last ${label}.`
-                  : null
+            <Cell
+              label="Owner replies"
+              counts={`${cmp.replies.replied} of ${cmp.replies.of} bad reviews`}
+              figure={
+                cmp.replies.share === null ? "–" : percent(cmp.replies.share)
               }
-              parts={praise.rows.map((t, i) => ({
-                id: t.id,
-                weight: t.count,
-                color: shade(GREENS, i),
-                label: `${t.short}: ${t.count} of ${stats.praise.read} good reviews`,
-                card: (
-                  <PraiseCard
-                    name={t.short}
-                    color={shade(GREENS, i)}
-                    count={t.count}
-                    read={stats.praise.read}
-                    share={t.share}
-                    theirs={t.theirs}
-                    vs={t.vs}
-                  />
-                ),
-              }))}
+              tone={standing(cmp.replies.share, cmp.replies.others, true)}
+              others={
+                cmp.replies.others === null ? null : percent(cmp.replies.others)
+              }
+              lines={[
+                cmp.replies.share === null
+                  ? `This business has no bad reviews in the last ${label}.`
+                  : `This business replied to ${percent(cmp.replies.share)} (${cmp.replies.replied} of ${cmp.replies.of}) of its bad reviews in the last ${label}.`,
+                cmp.replies.others === null
+                  ? null
+                  : `The average competitor replied to ${percent(cmp.replies.others)} of its bad reviews in the last ${label}.`,
+              ]}
+            />
+            <Cell
+              label="Rating"
+              counts={`${cmp.bad.of} ${cmp.bad.of === 1 ? "review" : "reviews"}`}
+              shortRead={shortRead}
+              figure={
+                cmp.rating.period === null
+                  ? "–"
+                  : `${cmp.rating.period.toFixed(1)}★`
+              }
+              tone={standing(
+                cmp.rating.period,
+                cmp.rating.others,
+                true,
+                "rating",
+              )}
+              others={
+                cmp.rating.others === null
+                  ? null
+                  : `${cmp.rating.others.toFixed(1)}★`
+              }
+              lines={[
+                cmp.rating.period === null
+                  ? `This business has no reviews in the last ${label}.`
+                  : `This business scored ${cmp.rating.period.toFixed(1)} stars ${window}.`,
+                cmp.rating.others === null
+                  ? null
+                  : `The average competitor scored ${cmp.rating.others.toFixed(1)} stars ${sameWindow}.`,
+              ]}
+            />
+            <Cell
+              label="All-time rating"
+              counts={`${b.reviewCount.toLocaleString("en-US")} reviews on Google`}
+              figure={
+                cmp.rating.allTime === null
+                  ? "–"
+                  : `${cmp.rating.allTime.toFixed(1)}★`
+              }
+              tone={standing(
+                cmp.rating.allTime,
+                cmp.rating.othersAllTime,
+                true,
+                "rating",
+              )}
+              others={
+                cmp.rating.othersAllTime === null
+                  ? null
+                  : `${cmp.rating.othersAllTime.toFixed(1)}★`
+              }
+              lines={[
+                cmp.rating.allTime === null
+                  ? "Google shows no all-time rating for this business."
+                  : `This business has ${cmp.rating.allTime.toFixed(1)} stars on Google across ${b.reviewCount.toLocaleString("en-US")} reviews.`,
+                cmp.rating.othersAllTime === null
+                  ? null
+                  : `The average competitor has ${cmp.rating.othersAllTime.toFixed(1)} stars on Google.`,
+              ]}
             />
           </div>
         </section>
-        {/* 3. The work: choose a complaint on the left, copy the drafts on the right. */}
-        <div className="mt-4 grid grid-cols-1 items-start gap-4 @4xl:grid-cols-2">
-          <section className={card}>
-            <StepTitle step={1} title="Choose what to pitch">
-              {total === 0
-                ? `No bad reviews with text in the last ${label}.`
-                : `Their ${total} bad ${total === 1 ? "review" : "reviews"} with text in the last ${label}, grouped by complaint. Open one to read every review in it. The drafts follow the complaint you open.`}
-            </StepTitle>
-            {groups.length > 0 && (
-              <div className="px-4 pt-2 pb-4">
-                <ul className="rounded-[8px] border border-rule">
-                  {groups.map((g, i) => (
-                    <ComplaintGroup
-                      key={g.id}
-                      group={g}
-                      total={total}
-                      chosen={g.id === chosen?.id}
-                      open={g.id === chosen?.id && expanded}
-                      first={i === 0}
-                      last={i === groups.length - 1}
-                      allowed={allowed}
-                      evidence={lead.evidence}
-                      onChoose={() => choose(g.id)}
-                    />
-                  ))}
-                </ul>
-              </div>
-            )}
-          </section>
 
-          <section
-            className={`min-w-0 rounded-[8px] border @4xl:sticky @4xl:top-4 ${drafts ? "border-pick-edge bg-pick" : "border-rule bg-white"}`}
-          >
-            <StepTitle step={2} title="Copy and send">
-              {drafts && chosen ? (
-                <>
-                  Written for <b className={text.strong}>{chosen.name}</b>, the
-                  complaint you chose.
-                </>
-              ) : !stats.enough ? (
-                `Fewer than 3 bad reviews in the last ${label}, so there is not enough to write an honest pitch. Try a longer period below.`
-              ) : chosen ? (
-                "No tool fixes this complaint, so there is no pitch for it. Open another complaint to write one."
-              ) : (
-                "The bad reviews in this period do not point to a complaint a fix could answer, so there is no pitch."
-              )}
-            </StepTitle>
-            {drafts && (
-              <div className="grid gap-3.5 px-4 pt-3.5">
-                <Draft
-                  title="Email"
-                  body={drafts.email}
-                  what="Email"
-                  notify={notify}
-                />
-                <Draft
-                  title="Text message"
-                  body={drafts.text}
-                  what="Text message"
-                  notify={notify}
-                />
-              </div>
-            )}
-            {(b.phone || b.website) && (
-              <div
-                className={`mt-4 flex flex-wrap gap-2 border-t px-4 pt-3 pb-3.5 ${drafts ? "border-pick-edge" : "border-rule"}`}
-              >
-                {b.phone && (
-                  <a
-                    href={`tel:${b.phone.replace(/[^+\d]/g, "")}`}
-                    className={`${button.primary} figures`}
-                  >
-                    Call {b.phone}
-                  </a>
-                )}
-                {b.website && (
-                  <a
-                    href={b.website}
-                    target="_blank"
-                    rel="noreferrer"
-                    className={button.secondary}
-                  >
-                    Open website
-                  </a>
-                )}
-              </div>
-            )}
-          </section>
-        </div>
+        {/* 3. Complaints. The complaint the page leads with comes first, open, with its tag. */}
+        <CompareTable
+          id="complain"
+          gap="mt-10"
+          kind="bad"
+          count={`${stats.bad} bad ${stats.bad === 1 ? "review" : "reviews"}`}
+          title="Customer complaints"
+          column="This business"
+          empty={`No bad reviews with text in the last ${label}.`}
+          open={openComplaint}
+          onOpen={setOpenComplaint}
+          rows={[
+            ...[...cmp.complaints]
+              .sort(
+                (x, y) =>
+                  Number(y.id === focus?.fact.id) -
+                  Number(x.id === focus?.fact.id),
+              )
+              .map((c) => ({
+                id: c.id,
+                name: c.short,
+                tag:
+                  c.id === focus?.fact.id && focus.reason === "gap"
+                    ? "Biggest weakness"
+                    : undefined,
+                share: c.share,
+                count: c.count,
+                of: c.of,
+                others: c.others,
+                tone: standing(c.share, c.others, false),
+                body: (
+                  <Reviews
+                    reviews={stats.badWithText.filter((r) =>
+                      lead.labels[r.id]?.includes(c.name),
+                    )}
+                    allowed={allowed}
+                    matched={(r) => lead.evidence[r.id]?.[c.name]}
+                  />
+                ),
+              })),
+            ...(unmatched.length
+              ? [
+                  {
+                    id: OTHER,
+                    name: "Other complaints",
+                    share: stats.bad ? unmatched.length / stats.bad : 0,
+                    count: unmatched.length,
+                    of: stats.bad,
+                    others: null,
+                    tone: "level" as Standing,
+                    body: (
+                      <Reviews
+                        reviews={unmatched}
+                        allowed={allowed}
+                        matched={() => undefined}
+                      />
+                    ),
+                  },
+                ]
+              : []),
+          ]}
+        />
 
-        <Toast toast={toast} />
+        {/* 4. Compliments: the same table, for good reviews. */}
+        <CompareTable
+          id="like"
+          gap="mt-10"
+          kind="good"
+          count={`${stats.good} good ${stats.good === 1 ? "review" : "reviews"}`}
+          shortRead={shortRead}
+          title="Customer compliments"
+          column="This business"
+          empty="Not enough good reviews with words to find compliments."
+          open={openPraise}
+          onOpen={setOpenPraise}
+          rows={cmp.strengths.map((s) => ({
+            id: s.id,
+            name: s.name,
+            share: s.share,
+            count: s.count,
+            of: s.of,
+            others: s.others,
+            tone: standing(s.share, s.others, true),
+            body: (
+              <ol className="max-h-[280px] overflow-y-auto rounded-[8px] border border-rule bg-white px-3 py-0.5 [scrollbar-color:var(--edge)_transparent] [scrollbar-width:thin]">
+                {(lead.praiseQuotes[s.id] ?? []).map((q, i) => (
+                  <li
+                    key={i}
+                    className="text-small border-t border-rule py-2 text-ink first:border-t-0"
+                  >
+                    <span className="text-label figures block text-muted">
+                      {shortDate(q.day)}
+                    </span>
+                    “{q.text}”
+                  </li>
+                ))}
+              </ol>
+            ),
+          }))}
+        />
       </div>
+      <Toast toast={toast} onDismiss={dismiss} />
     </>
   );
 }
 
-/** One contact detail: a muted label, then its link. Each stays on one line and wraps as a whole. */
-function ContactItem({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactNode;
-}) {
+/** A labelled contact field: the label stays, the value is a link. */
+function Contact({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex min-w-0 items-baseline gap-1.5">
-      <dt className="text-small shrink-0 text-muted">{label}</dt>
-      <dd className="min-w-0 truncate">{children}</dd>
-    </div>
-  );
-}
-
-/** The address without the business name Google sometimes puts in front: "Lakeview Plumbing, 101 Sample St" -> "101 Sample St". */
-function shortAddress(address: string | null, name: string): string | null {
-  if (!address) return null;
-  return address.toLowerCase().startsWith(`${name.toLowerCase()}, `)
-    ? address.slice(name.length + 2)
-    : address;
-}
-
-/** A step's title with its number, and one line under it that lines up with the title text. */
-function StepTitle({
-  step,
-  title,
-  children,
-}: {
-  step: number;
-  title: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="px-4 pt-3.5">
-      <h2 className={`${text.card} flex items-center gap-2`}>
-        <span
-          aria-hidden
-          className="text-label inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-ink font-semibold text-white"
-        >
-          {step}
-        </span>
-        <span>
-          <span className="sr-only">Step {step}: </span>
-          {title}
-        </span>
-      </h2>
-      <p className={`${text.meta} mt-0.5 pl-7`}>{children}</p>
-    </div>
+    <span className="min-w-0">
+      <span className="mr-1.5 font-semibold text-muted">{label}</span>
+      {children}
+    </span>
   );
 }
 
 /**
- * One complaint: a radio-like marker when it can be pitched, its name and pitch, its count with a bar, and a chevron.
- * The chosen one carries the sidebar's selected pill on the list's edge and the chosen colour. Opened, its reviews sit in
- * their own scrolling card under it.
+ * One figure in the headline section: its label, the figure coloured against competitors with the words that say it
+ * ("Better than competitors"), its counts, and the competitor figure. Its hover card says the same in sentences,
+ * this business first, then competitors.
  */
-function ComplaintGroup({
-  group: g,
-  total,
-  chosen,
-  open,
-  first,
-  last,
-  allowed,
-  evidence,
-  onChoose,
+function Cell({
+  label,
+  figure,
+  tone,
+  others,
+  counts,
+  shortRead,
+  lines,
 }: {
-  group: Group;
-  total: number;
-  chosen: boolean;
-  open: boolean;
-  first: boolean;
-  last: boolean;
-  allowed: Set<string>;
-  /** The words that matched each review, per complaint, for showing them in bold. */
-  evidence: Record<string, Record<string, string>>;
-  onChoose: () => void;
+  label: string;
+  figure: string;
+  tone: Standing;
+  others: string | null;
+  counts: string;
+  /** Why the figure covers less than the period, when it does: an ⓘ beside the figure, the reason first in its card. */
+  shortRead?: ReactNode;
+  /** The hover card's sentences. A null line is left out. */
+  lines: (string | null)[];
 }) {
-  const replied = g.reviews.filter((r) => r.ownerReplied).length;
-  const fill = chosen ? "bg-pick" : "";
-  const corner = `${first ? "rounded-t-[7px]" : ""} ${last && !open ? "rounded-b-[7px]" : ""}`;
   return (
-    <li className="border-t border-rule first:border-t-0">
-      {/* ui-check-ignore: the whole row opens and closes. Its chevron is a function icon, like the results rows'. */}
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={onChoose}
-        className={`relative flex w-full items-center gap-3 px-3 py-2.5 text-left ${corner} ${fill || "hover:bg-pick"}`}
-      >
-        {chosen && g.theme && (
-          <span
-            aria-hidden
-            className="absolute inset-y-2 -left-0.5 w-[3px] rounded-full bg-ink"
-          />
-        )}
-        <span
-          aria-hidden
-          className={`size-4 shrink-0 rounded-full bg-white ${g.theme ? (chosen ? "border-[5px] border-ink" : "border-[1.5px] border-edge") : "invisible"}`}
-        />
-        <span className="min-w-0 flex-1">
-          <span
-            className={`text-body block font-semibold ${g.theme ? "text-ink" : "text-copy"}`}
-          >
-            {g.name}
-          </span>
-          <span className={`${text.meta} block`}>
-            {g.theme
-              ? `Pitch: ${g.theme.angle}`
-              : g.id === OTHER
-                ? "Not in any complaint above"
-                : "No tool fixes this, so there is no pitch"}
-          </span>
-        </span>
-        <span className="flex w-32 shrink-0 flex-col gap-1 @max-xl:w-auto">
-          <span className={`${text.meta} figures text-right whitespace-nowrap`}>
-            <b className={text.strong}>{g.count}</b> of {total} bad reviews
-          </span>
-          <span
-            aria-hidden
-            className="flex h-1.5 justify-end rounded-full bg-rule"
-          >
-            <span
-              className={`block h-full rounded-full ${g.theme ? "bg-[#c8372d]" : "bg-edge"}`}
-              style={{ width: `${Math.round((g.count / total) * 100)}%` }}
-            />
-          </span>
-        </span>
-        <svg
-          aria-hidden
-          className={`shrink-0 transition-transform ${open ? "rotate-90 text-ink" : "text-muted"}`}
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-        >
-          <path d="m9 18 6-6-6-6" />
-        </svg>
-      </button>
-      <div className="ui-expand" data-open={open} inert={!open}>
-        {/* Padding sits inside the collapsing child, or a closed panel keeps its padding as a gap under the row. */}
-        <div className={`${fill} ${last ? "rounded-b-[7px]" : ""}`}>
-          <div className="pt-1 pr-3 pb-3 pl-10 @max-xl:pl-3">
-            <p className={`${text.head} mb-1.5`}>
-              {g.count} {g.count === 1 ? "review" : "reviews"}
-              {g.count > 1 && ", newest first"} ·{" "}
-              {replied === 0
-                ? "no owner reply"
-                : g.count === 1
-                  ? "owner replied"
-                  : `owner replied to ${replied}`}
+    <HoverCard
+      width={280}
+      className="min-w-0 border-rule [&:nth-child(n+3)]:border-t @3xl:[&:nth-child(n+2)]:border-l @3xl:[&:nth-child(n+3)]:border-t-0 [&:nth-child(even)]:border-l"
+      card={
+        <div className="text-small figures space-y-1.5 text-ink">
+          <p className="font-semibold">{label}</p>
+          {shortRead && (
+            <p className="flex items-start gap-1.5 text-warn">
+              {/* The same ⓘ as beside the figure, so the sentence reads as its explanation. */}
+              <span className="flex h-[1lh] w-3 shrink-0 items-center justify-center">
+                <PartialMark tone="warn" />
+              </span>
+              <span>{shortRead}</span>
             </p>
-            <ol className="max-h-[280px] overflow-y-auto rounded-[8px] border border-rule bg-white px-3 py-0.5 [scrollbar-color:var(--edge)_transparent] [scrollbar-width:thin]">
-              {g.reviews.map((r) => (
-                <ReviewItem
-                  key={r.id}
-                  review={r}
-                  allowed={allowed}
-                  matched={
-                    g.themeName ? evidence[r.id]?.[g.themeName] : undefined
-                  }
-                />
-              ))}
-            </ol>
-          </div>
+          )}
+          {lines
+            .filter((l): l is string => l !== null)
+            .map((l) => (
+              // A dot in the same 12px column as the ⓘ, so every sentence starts at the same edge.
+              <p key={l} className="flex items-start gap-1.5">
+                <span
+                  aria-hidden
+                  className="flex h-[1lh] w-3 shrink-0 items-center justify-center"
+                >
+                  <span className="size-1 rounded-full bg-muted" />
+                </span>
+                <span>{l}</span>
+              </p>
+            ))}
         </div>
+      }
+    >
+      <span tabIndex={0} className="grid w-full gap-1 px-4 py-3">
+        <span className={`${text.head} mb-1`}>{label}</span>
+        <span className="flex items-center gap-1.5">
+          <span className={`text-value font-semibold ${TONE[tone]}`}>
+            {figure}
+          </span>
+          {shortRead && <PartialMark tone="warn" />}
+        </span>
+        <span className="text-small text-copy">{counts}</span>
+        <span className={`text-small font-semibold ${TONE[tone]}`}>
+          {standingWords(tone, others)}
+        </span>
+      </span>
+    </HoverCard>
+  );
+}
+
+type Row = {
+  id: string;
+  name: string;
+  /** A short note after the name, such as "Biggest weakness". */
+  tag?: string;
+  share: number;
+  count: number;
+  of: number;
+  others: number | null;
+  tone: Standing;
+  body: ReactNode;
+};
+
+/**
+ * A table of complaints or praise: one row each, their share (% first, then the counts) against the others' share.
+ * The whole row opens and closes its customers' words (ui-base.md, Groups that open). One row open at a time.
+ */
+function CompareTable({
+  id,
+  gap,
+  kind,
+  count,
+  shortRead,
+  title,
+  column,
+  empty,
+  rows,
+  open,
+  onOpen,
+}: {
+  id: string;
+  /** Space above the table: two tables need clear air between them, or they read as one. */
+  gap: string;
+  /** Which side the table is: its title row is tinted red for bad, green for good. */
+  kind: "bad" | "good";
+  /** What the shares count, at the title row's right end: "24 bad reviews with text". */
+  count: string;
+  /** Why the shares cover less than the period, when they do: an ⓘ beside the count. */
+  shortRead?: ReactNode;
+  title: string;
+  column: string;
+  empty: string;
+  rows: Row[];
+  open: string | null;
+  onOpen: (id: string | null) => void;
+}) {
+  const grid =
+    "grid grid-cols-[minmax(0,1fr)_9rem_1rem] @xl:grid-cols-[minmax(0,1fr)_10rem_10rem_1rem] items-center gap-4";
+  return (
+    <section aria-labelledby={id} className={`${gap} ${card}`}>
+      {/* The title row says which side it is: red tint for complaints, green for compliments, as everywhere. */}
+      <div
+        className={`flex items-baseline gap-3 rounded-t-[7px] border-b px-4 py-3 ${kind === "bad" ? "border-[#f6d4d0] bg-[#fdf1f0]" : "border-[#cdeadd] bg-[#ebf7f2]"}`}
+      >
+        <h2 id={id} className={`${text.card} min-w-0 flex-1`}>
+          {title}
+        </h2>
+        <span
+          className={`${text.meta} figures flex shrink-0 items-center gap-1.5 text-copy`}
+        >
+          {count}
+          {shortRead && (
+            <InfoTip label="Why fewer reviews" width={260} tone="warn">
+              <p className="flex items-start gap-1.5 text-warn">
+                {/* The same ⓘ as beside the figure, so the sentence reads as its explanation. */}
+                <span className="flex h-[1lh] w-3 shrink-0 items-center justify-center">
+                  <PartialMark tone="warn" />
+                </span>
+                <span>{shortRead}</span>
+              </p>
+            </InfoTip>
+          )}
+        </span>
       </div>
-    </li>
+      {rows.length === 0 ? (
+        <p className={`${text.body} px-4 py-3`}>{empty}</p>
+      ) : (
+        <>
+          <div
+            className={`${grid} ${text.head} border-b border-rule bg-status px-4 py-2`}
+          >
+            <span>{id === "like" ? "Compliment" : "Complaint"}</span>
+            <span className="text-right">{column}</span>
+            <span className="hidden text-right @xl:block">
+              Competitor average
+            </span>
+            <span />
+          </div>
+          <ul>
+            {rows.map((r) => {
+              const isOpen = r.id === open;
+              return (
+                <li key={r.id} className="border-b border-rule last:border-b-0">
+                  {/* ui-check-ignore: the whole row opens and closes. Its chevron is a function icon. */}
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    onClick={() => onOpen(isOpen ? null : r.id)}
+                    className={`${grid} relative min-h-11 w-full px-4 py-3 text-left ${isOpen ? "bg-pick" : "hover:bg-pick"}`}
+                  >
+                    {isOpen && (
+                      <span
+                        aria-hidden
+                        className="absolute inset-y-2 -left-px w-[3px] rounded-full bg-ink"
+                      />
+                    )}
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="text-body truncate font-semibold text-ink">
+                        {r.name}
+                      </span>
+                      {r.tag && (
+                        <span className="text-label shrink-0 rounded-[3px] bg-[#fdf1f0] px-1.5 leading-4 font-semibold text-[#b42318]">
+                          {r.tag}
+                        </span>
+                      )}
+                    </span>
+                    <span className="text-body figures text-right whitespace-nowrap">
+                      <b className={`font-semibold ${TONE[r.tone]}`}>
+                        {percent(r.share)}
+                      </b>{" "}
+                      <span className="text-small text-muted">
+                        ({r.count} of {r.of})
+                      </span>
+                    </span>
+                    <span className="text-small figures hidden text-right text-muted @xl:block">
+                      {r.others === null ? "–" : percent(r.others)}
+                    </span>
+                    <svg
+                      aria-hidden
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      className={`text-muted transition-transform ${isOpen ? "rotate-180" : ""}`}
+                    >
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
+                  </button>
+                  <div className="ui-expand" data-open={isOpen} inert={!isOpen}>
+                    <div className="min-h-0 overflow-hidden">
+                      <div className="bg-pick px-4 pb-3">{r.body}</div>
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** The bad reviews of one complaint, newest first, the matched words in bold. */
+function Reviews({
+  reviews,
+  allowed,
+  matched,
+}: {
+  reviews: Review[];
+  allowed: Set<string>;
+  matched: (r: Review) => string | undefined;
+}) {
+  return (
+    <ol className="max-h-[280px] overflow-y-auto rounded-[8px] border border-rule bg-white px-3 py-0.5 [scrollbar-color:var(--edge)_transparent] [scrollbar-width:thin]">
+      {reviews.map((r) => (
+        <ReviewItem
+          key={r.id}
+          review={r}
+          allowed={allowed}
+          matched={matched(r)}
+        />
+      ))}
+    </ol>
   );
 }
 
@@ -750,7 +742,6 @@ function ReviewItem({
 }: {
   review: Review;
   allowed: Set<string>;
-  /** The words that put this review in the open group. Shown in bold. */
   matched: string | undefined;
 }) {
   const words = reviewWords(r, allowed);
@@ -801,178 +792,6 @@ function ReviewItem({
   );
 }
 
-/**
- * Bar shades: red for dislikes, green for likes, so each bar reads at a glance. Parts come biggest first, so the darkest
- * shade is the biggest part, and the 2px gaps keep neighbours apart. The lightest steps stay visible on white.
- */
-const REDS = [
-  "#8f1b17",
-  "#a81f17",
-  "#c3352b",
-  "#d64d42",
-  "#e2675e",
-  "#ea867e",
-  "#f1a49e",
-  "#f6c1bc",
-];
-const GREENS = [
-  "#0b5c40",
-  "#0e7050",
-  "#168b64",
-  "#28a379",
-  "#4ab68e",
-  "#70c7a5",
-  "#98d8bd",
-  "#bde6d4",
-];
-const OTHER_GREY = "#9aa6b6";
-const shade = (steps: string[], i: number) =>
-  steps[Math.min(i, steps.length - 1)];
-
-const PRAISE_TEXT = {
-  above: "text-[#0f7a57]",
-  below: "text-[#b54708]",
-  avg: "text-muted",
-};
-
-/**
- * The hover card for one strength. What a user needs before mentioning it to the owner: how many customers praised it,
- * and whether that is a real strength or a weak spot next to the other businesses in the search.
- */
-function PraiseCard({
-  name,
-  color,
-  count,
-  read,
-  share,
-  theirs,
-  vs,
-}: {
-  name: string;
-  color: string;
-  count: number;
-  read: number;
-  share: number;
-  theirs: number | null;
-  vs: "above" | "below" | "avg";
-}) {
-  return (
-    <div className="text-small figures text-copy">
-      <CardTitle color={color}>{name}</CardTitle>
-      <Headline value={percent(share)}>
-        <span className="block text-ink">
-          {count} of {read} good reviews
-        </span>
-        {theirs !== null && (
-          <span className={`block ${PRAISE_TEXT[vs]}`}>
-            {/* The average is across the other businesses checked in this search. */}
-            {vs === "above" ? "Above" : vs === "below" ? "Below" : "Close to"}{" "}
-            the {percent(theirs)} average in this search
-          </span>
-        )}
-      </Headline>
-    </div>
-  );
-}
-
-/** A part of a likes or dislikes bar. */
-type Part = {
-  id: string;
-  weight: number;
-  color: string;
-  /** For screen readers: the part's name and count. */
-  label: string;
-  card: React.ReactNode;
-};
-
-/** A bar's title and the bar on one line. When there is nothing to show, the title and why. */
-function BarLine({
-  title,
-  empty,
-  parts,
-}: {
-  title: string;
-  empty: string | null;
-  parts: Part[];
-}) {
-  return (
-    <div className="flex min-w-0 items-center gap-3">
-      <h3 className="text-small w-36 shrink-0 font-semibold text-ink">
-        {title}
-      </h3>
-      {empty || parts.length === 0 ? (
-        <p className={`${text.meta} min-w-0`}>{empty}</p>
-      ) : (
-        <PartsBar parts={parts} />
-      )}
-    </div>
-  );
-}
-
-/**
- * One bar split into parts, 2px apart, each sized by its weight and opening its own hover card. No text inside and no
- * key: each part names itself in its card and to screen readers (Jackson, 27 Nov 2026).
- */
-function PartsBar({ parts }: { parts: Part[] }) {
-  return (
-    <div className="flex h-3 min-w-0 flex-1 gap-0.5 overflow-hidden rounded-[4px]">
-      {parts.map((part) => (
-        <span
-          key={part.id}
-          className="flex min-w-1.5"
-          style={{ flexGrow: part.weight, flexBasis: 0 }}
-        >
-          <HoverCard
-            width={260}
-            className="h-full w-full min-w-0"
-            card={part.card}
-          >
-            <span
-              tabIndex={0}
-              role="img"
-              aria-label={part.label}
-              className="block h-full w-full"
-              style={{ background: part.color }}
-            />
-          </HoverCard>
-        </span>
-      ))}
-    </div>
-  );
-}
-
-/** The hover card for one complaint: its share of bad reviews in large type, the count under it, and owner replies. */
-function ComplaintCard({
-  group: g,
-  color,
-  total,
-}: {
-  group: Group;
-  color: string;
-  total: number;
-}) {
-  const replied = g.reviews.filter((r) => r.ownerReplied).length;
-  return (
-    <div className="text-small figures text-copy">
-      <CardTitle color={color}>{g.name}</CardTitle>
-      <Headline value={percent(g.count / total)}>
-        <span className="block text-ink">
-          {g.count} of {total} bad reviews
-        </span>
-        <span className="block text-muted">
-          {replied === 0
-            ? "Owner replied to none"
-            : `Owner replied to ${replied} of ${g.count}`}
-        </span>
-      </Headline>
-    </div>
-  );
-}
-
-/**
- * The owner's reply to one bad review, in a hover card on its "Owner replied" tag. Private view only. Reads from before
- * 27 Nov did not keep the text, so the card says how to get it.
- */
 function ReplyCard({
   reply,
   when,
@@ -1000,141 +819,6 @@ function ReplyCard({
           : words
             ? `“${words}”`
             : "Every sentence of this reply names a person, so its words are not shown."}
-      </p>
-    </div>
-  );
-}
-
-/** A hover card's title, with a square in the colour of the part it describes. */
-function CardTitle({
-  color,
-  children,
-}: {
-  color: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <p className="flex items-center gap-1.5 font-semibold text-ink">
-      <span
-        aria-hidden
-        className="size-2.5 shrink-0 rounded-[2px]"
-        style={{ background: color }}
-      />
-      {children}
-    </p>
-  );
-}
-
-/** A hover card's headline: the figure large on the left, two short lines about it on the right. */
-function Headline({
-  value,
-  children,
-}: {
-  value: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="mt-2 flex items-center gap-3">
-      <span className="text-value leading-none font-semibold text-ink">
-        {value}
-      </span>
-      <span className="min-w-0 leading-snug">{children}</span>
-    </div>
-  );
-}
-
-/** The hover card for the rating's change: the recent and all-time ratings, and which way it moved. */
-function RatingCard({
-  recent,
-  allTime,
-  label,
-}: {
-  recent: number;
-  allTime: number | null;
-  label: string;
-}) {
-  if (allTime === null) return null;
-  const delta = ratingDelta(allTime, recent) ?? 0;
-  const by = Math.abs(delta).toFixed(1);
-  return (
-    <div className="text-small figures space-y-1.5 text-copy">
-      <p className="font-semibold text-ink">
-        {delta < 0
-          ? "Rating dropped"
-          : delta > 0
-            ? "Rating rose"
-            : "Rating held"}
-      </p>
-      <p>
-        {delta === 0
-          ? `Their rating in the last ${label} is ${recent.toFixed(1)}★, the same as their all-time rating.`
-          : `Their rating in the last ${label} is ${recent.toFixed(1)}★. That is ${by} stars ${delta < 0 ? "below" : "above"} their all-time rating of ${allTime.toFixed(1)}★.`}
-      </p>
-    </div>
-  );
-}
-
-/** One fact in the Review stats row: a small label, then the value with a muted note beside it. */
-function Fact({
-  label,
-  note,
-  children,
-}: {
-  label: string;
-  note: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="-mt-px -ml-px min-w-0 border-t border-l border-rule px-3 py-2">
-      <dt className={text.meta}>{label}</dt>
-      <dd className="mt-0.5 flex items-baseline gap-1.5">
-        <span className="text-heading font-semibold text-ink">{children}</span>
-        <span className={`${text.meta} truncate`}>{note}</span>
-      </dd>
-    </div>
-  );
-}
-
-/** Previous or Next. At either end of the list it shows, greyed out, so the pair never shifts. Switches in the browser. */
-function StepLink({ href, label }: { href: string | null; label: string }) {
-  if (!href)
-    return (
-      <span
-        aria-hidden
-        className={`${button.secondarySm} pointer-events-none opacity-40`}
-      >
-        <span className="btn-label">{label}</span>
-      </span>
-    );
-  return (
-    <SoftLink href={href} className={button.secondarySm}>
-      <span className="btn-label">{label}</span>
-    </SoftLink>
-  );
-}
-
-/** A draft: its title and the UI base's Copy button on one line, then the text in a white box. */
-function Draft({
-  title,
-  body,
-  what,
-  notify,
-}: {
-  title: string;
-  body: string;
-  what: string;
-  notify: (t: string) => void;
-}) {
-  return (
-    <div className="grid min-w-0 gap-1.5">
-      <div className="flex items-center justify-between gap-3">
-        <h3 className={text.section}>{title}</h3>
-        <CopyButton text={body} what={what} onFail={notify} />
-      </div>
-      <p
-        className={`${text.body} rounded-[6px] border border-rule bg-white px-3 py-2.5 whitespace-pre-wrap text-ink`}
-      >
-        {body}
       </p>
     </div>
   );

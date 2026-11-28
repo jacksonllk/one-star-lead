@@ -1,8 +1,7 @@
 /**
- * Counts themes and fills the email and text templates (spec section 6).
- * Every number in a draft comes from these counts. The model only labels reviews. It writes nothing shown here.
+ * Counts the complaint themes of a business's bad reviews, and picks the top complaint. The model, when used, only
+ * labels reviews. It writes nothing shown on screen.
  */
-import type { Settings } from "./settings";
 import type { PitchTheme, BusinessType } from "./themes";
 import type { Review } from "./types";
 
@@ -70,30 +69,4 @@ export function pitchTheme(counts: ThemeCounts, business: BusinessType): { theme
   return { theme: business.themes.find((t) => t.name === top.name)!, count: top.count };
 }
 
-export type Drafts = { subject: string; email: string; text: string };
-
-const reviewWord = (n: number) => (n === 1 ? "review mentions" : "reviews mention");
-
-/** The email and text drafts for one business. Every number comes from the counts. */
-export function fillDrafts(
-  pitch: { theme: PitchTheme; count: number },
-  total: number,
-  settings: Pick<Settings, "recentMonths" | "senderName">,
-): Drafts {
-  const { theme, count } = pitch;
-  const subject = `${count} recent ${reviewWord(count)} ${theme.phrase}`;
-  const email = [
-    `Subject: ${subject}`,
-    "",
-    "Hi there,",
-    "",
-    `I read your recent Google reviews. ${count} of the ${total} bad reviews I read from the last ${settings.recentMonths} months say ${theme.sentence}.`,
-    "",
-    `I ${theme.offer}. Want a 2-minute demo?`,
-    "",
-    settings.senderName || "[Your name]",
-  ].join("\n");
-  const text = `Hi, I noticed ${count} recent ${reviewWord(count)} ${theme.phrase}. ${theme.offerShort}. Can I show you a 2-minute demo?`;
-  return { subject, email, text };
-}
 

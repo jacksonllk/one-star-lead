@@ -11,7 +11,22 @@ import {
   type ReviewRange,
 } from "@/lib/range";
 import { ago, percent, shortDate } from "@/lib/format";
-import { mapsLink, REPO_URL } from "@/lib/links";
+import { mapsLink } from "@/lib/links";
+import {
+  businessesPerComplaint,
+  csvFileName,
+  exportedLeads,
+  leadRows,
+  toCsv,
+} from "@/lib/export";
+import { searchBrief } from "@/lib/brief";
+import {
+  compareLead,
+  complaintQuotes,
+  focusComplaint,
+  reviewsAbout,
+} from "@/lib/compare";
+import { copyText } from "./copy-button";
 import { allowedNames } from "@/lib/names";
 import { quotesWithMatch } from "@/lib/quotes";
 import { Marked } from "./marked";
@@ -146,17 +161,20 @@ export function ResultsView({
     () => rankForPeriod(leads, type, now, period),
     [leads, type, now, period],
   );
-  const market = useMemo(
+  // Business and city name words a quote may contain (lib/names.ts).
+  const names = useMemo(
     () =>
-      marketStats(
-        allRanked,
-        type,
-        allowedNames([
-          result.city,
-          ...result.leads.map((l) => l.business.name),
-        ]),
-      ),
-    [allRanked, type, result],
+      allowedNames([result.city, ...result.leads.map((l) => l.business.name)]),
+    [result],
+  );
+  const market = useMemo(
+    () => marketStats(allRanked, type, names),
+    [allRanked, type, names],
+  );
+  // How many checked businesses have each complaint: the chip cards say it, and the export repeats it per row.
+  const perComplaint = useMemo(
+    () => businessesPerComplaint(allRanked),
+    [allRanked],
   );
   // A complaint from an old link that this period no longer has is ignored.
   const complaint =
@@ -177,6 +195,67 @@ export function ResultsView({
   const chosen = market.themes.find((t) => t.id === complaint) ?? null;
   const base = usePathname();
   const label = periodLabel(period);
+  // The businesses the export holds: with a complaint chosen, those whose bad reviews mention it (lib/export.ts).
+  const exportCount = exportedLeads(allRanked, complaint).length;
+  const exportCsv = () => {
+    const rows = leadRows({
+      ranked: allRanked,
+      complaint,
+      label,
+      allowed: names,
+    });
+    const url = URL.createObjectURL(
+      new Blob([toCsv(rows)], { type: "text/csv;charset=utf-8" }),
+    );
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = csvFileName(
+      result.business,
+      result.city,
+      chosen?.short ?? null,
+      new Date(),
+    );
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  // "Copy for AI": the same leads and facts as one Markdown brief, for ChatGPT, Claude or any AI tool (lib/brief.ts).
+  const [copiedBrief, setCopiedBrief] = useState(false);
+  const copyBrief = async () => {
+    const search = `${capitalize(result.business)} in ${result.city}`;
+    const brief = searchBrief({
+      search,
+      label,
+      reviews: market.reviews,
+      badShare: market.badShare,
+      complaints: market.themes,
+      chosen: chosen?.short ?? null,
+      leads: exportedLeads(allRanked, complaint).map((target) => {
+        const cmp = compareLead(target, allRanked, complaint);
+        // Each lead leads with the same complaint as its business page (focusComplaint).
+        const name = focusComplaint(cmp, complaint)?.fact.name;
+        return {
+          business: target.lead.business,
+          search,
+          label,
+          cmp,
+          chosen: complaint,
+          quotes: name
+            ? complaintQuotes(
+                target.lead,
+                reviewsAbout(target, name),
+                name,
+                names,
+                3,
+              )
+            : [],
+        };
+      }),
+    });
+    if (await copyText(brief)) {
+      setCopiedBrief(true);
+      setTimeout(() => setCopiedBrief(false), 2000);
+    }
+  };
   const top = market.themes[0];
   // Businesses whose reviews are still being read. They join the ranked list as they arrive. The ones being read
   // now come first, then the rest in the order they will be read (fewest reviews first).
@@ -213,10 +292,36 @@ export function ResultsView({
       <PageBar crumbs={[{ label: title }]} />
       <div className="mx-auto w-full max-w-[1200px] px-(--gutter) pt-3 pb-10">
         <header>
-          <h1 className={text.title}>
-            {capitalize(result.business)} in {result.city}
-            {!firstRead && `: ${percent(market.badShare)} of reviews were bad`}
-          </h1>
+          {/* The title and the page's one action: the export, at the top right at any width. */}
+          <div className="flex items-start gap-4">
+            <h1 className={`${text.title} min-w-0 flex-1`}>
+              {capitalize(result.business)} in {result.city}
+              {!firstRead &&
+                `: ${percent(market.badShare)} of reviews were bad`}
+            </h1>
+            {!firstRead && (
+              <div className="mt-1 flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  disabled={exportCount === 0}
+                  onClick={copyBrief}
+                  className={button.secondarySm}
+                >
+                  <span className="btn-label">
+                    {copiedBrief ? "Copied" : "Copy for AI"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={exportCount === 0}
+                  onClick={exportCsv}
+                  className={button.primarySm}
+                >
+                  <span className="btn-label">Export as CSV</span>
+                </button>
+              </div>
+            )}
+          </div>
           {firstRead ? (
             <p className={`${text.body} mt-2`}>
               Found {result.kept.length} businesses. Checking the reviews of the
@@ -264,19 +369,6 @@ export function ResultsView({
               <>
                 <span aria-hidden>·</span>
                 <span>Made-up sample data</span>
-              </>
-            )}
-            {limited && (
-              // The sign-in demo reads less than a self-hosted copy (lib/context-mcp.ts). Said once, here.
-              <>
-                <span aria-hidden>·</span>
-                <span>
-                  The demo checks fewer businesses and reviews than{" "}
-                  <a href={REPO_URL} className={link}>
-                    your own copy
-                  </a>
-                  .
-                </span>
               </>
             )}
           </p>
@@ -353,6 +445,10 @@ export function ResultsView({
                     <DetailCard title={t.name}>
                       <p>
                         In {percent(t.share)} of bad reviews, last {label}.
+                      </p>
+                      <p className="figures">
+                        In {perComplaint.get(t.id) ?? 0} of the{" "}
+                        {allRanked.length} businesses checked.
                       </p>
                       {t.example && <p className="text-muted">“{t.example}”</p>}
                     </DetailCard>
@@ -800,18 +896,11 @@ export function CoverageNote({
   limited: boolean;
   reviewsPulled: number;
 }) {
-  if (!stats.partial || !stats.coverageStart) return null;
+  // The demo's shorter reads are explained in the README, not on screen (Jackson, 28 Nov).
+  if (limited || !stats.partial || !stats.coverageStart) return null;
   const since = shortDate(stats.coverageStart);
   const limit = reviewsPulled.toLocaleString("en-US");
-  return limited ? (
-    <>
-      The demo reads this business&apos;s reviews from {since} onward.{" "}
-      <a href={REPO_URL} className={link}>
-        Your own copy
-      </a>{" "}
-      reads up to {limit} reviews, so it goes further back.
-    </>
-  ) : (
+  return (
     <>
       The app reads this business&apos;s {limit} newest reviews, from {since}{" "}
       onward.
@@ -823,7 +912,7 @@ export function CoverageNote({
  * Beside a business's review numbers when they cover less than the period. A small grey ⓘ, the app's sign for "there
  * is an explanation": the cell's own hover card says what was read (CoverageNote).
  */
-export function PartialMark() {
+export function PartialMark({ tone = "muted" }: { tone?: "muted" | "warn" }) {
   return (
     <svg
       role="img"
@@ -835,7 +924,7 @@ export function PartialMark() {
       stroke="currentColor"
       strokeWidth="2"
       strokeLinecap="round"
-      className="shrink-0 text-muted"
+      className={`shrink-0 ${tone === "warn" ? "text-warn" : "text-muted"}`}
     >
       <circle cx="12" cy="12" r="9.5" />
       <path d="M12 11v5M12 7.5v.01" />
@@ -949,7 +1038,7 @@ export function MixCard({
           Latest bad review {ago(stats.latestBad, now)}.
         </p>
       )}
-      {stats.partial && stats.coverageStart && (
+      {stats.partial && stats.coverageStart && !limited && (
         <p className="text-muted">
           <CoverageNote
             stats={stats}
@@ -1070,7 +1159,7 @@ function Row({
           label={label}
           now={now}
           reviewsPulled={reviewsPulled}
-                    limited={limited}
+          limited={limited}
         />
       }
     >
@@ -1085,7 +1174,7 @@ function Row({
           <span className="font-semibold text-ink">{stats.bad} bad</span>
           <span className="text-muted"> · {percent(stats.badShare)}</span>
         </span>
-        {stats.partial && <PartialMark />}
+        {stats.partial && !limited && <PartialMark />}
       </span>
     </HoverCard>
   );
@@ -1216,7 +1305,7 @@ function Row({
               <span className="font-semibold text-ink">{stats.bad} bad</span>
               <span className="text-muted"> · {percent(stats.badShare)}</span>
             </span>
-            {stats.partial && <PartialMark />}
+            {stats.partial && !limited && <PartialMark />}
           </div>
           <div className="text-small mt-1 flex items-baseline justify-between gap-3 pl-5">
             <span className="min-w-0 truncate text-copy">{complaintLine}</span>

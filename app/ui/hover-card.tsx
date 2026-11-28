@@ -2,7 +2,8 @@
 
 /**
  * Cards that show at once on hover or focus, with no browser-tooltip delay. One look everywhere: the cards in
- * tables, strips and chips. Placed above the anchor, or below when there is no room.
+ * tables, strips and chips. Below an anchor in the top half of the window, above one in the bottom half, so cards in
+ * one row all open on the same side. The other side when there is no room.
  */
 import {
   useEffect,
@@ -40,9 +41,11 @@ export function FloatingCard({
   useLayoutEffect(() => {
     const box = ref.current?.getBoundingClientRect();
     if (!box) return;
+    // The visible width, without the scrollbar: window.innerWidth includes it, so a card at the right edge slid
+    // under the scrollbar and was cut off (28 Nov).
     const left = Math.min(
       Math.max(8, rect.left + rect.width / 2 - box.width / 2),
-      window.innerWidth - box.width - 8,
+      document.documentElement.clientWidth - box.width - 8,
     );
     const above = rect.top - box.height - 6;
     const below = rect.bottom + 6;
@@ -50,7 +53,14 @@ export function FloatingCard({
     const fitsBelow = below + box.height <= window.innerHeight - 8;
     setPos({
       left,
-      top: interactive && fitsBelow ? below : above >= 8 ? above : below,
+      // One side for a whole row, so the card never jumps between neighbours of different heights: below for an
+      // anchor in the top half of the window (or any interactive card that fits there), above in the bottom half.
+      top:
+        (interactive || rect.top < window.innerHeight / 2) && fitsBelow
+          ? below
+          : above >= 8
+            ? above
+            : below,
     });
   }, [rect, interactive]);
   return createPortal(

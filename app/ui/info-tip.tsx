@@ -11,20 +11,27 @@ export function InfoTip({
   label,
   children,
   width = 280,
+  tone = "muted",
+  interactive = false,
 }: {
   label: string;
   children: ReactNode;
   width?: number;
+  /** "warn" for a limit the reader should notice, in the UI base's warning colour. */
+  tone?: "muted" | "warn";
+  /** Keeps the card open while the pointer moves onto it, for a card that holds a link. */
+  interactive?: boolean;
 }) {
   return (
     <HoverCard
       width={width}
+      interactive={interactive}
       card={<div className="text-small space-y-2 text-copy">{children}</div>}
     >
       <button
         type="button"
         aria-label={label}
-        className="inline-flex size-4 items-center justify-center rounded-full text-muted hover:text-ink"
+        className={`inline-flex size-4 items-center justify-center rounded-full ${tone === "warn" ? "text-warn hover:text-[#93370d]" : "text-muted hover:text-ink"}`}
       >
         <svg
           width="13"

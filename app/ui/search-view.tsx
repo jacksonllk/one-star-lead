@@ -52,7 +52,6 @@ export function SearchView(props: SearchViewProps) {
         defaultPeriod={props.defaultPeriod}
         reviewsPulled={props.reviewsPulled}
         limited={props.limited}
-        senderName={props.senderName}
         title={props.title}
         minReviews={props.minReviews}
         maxReviews={props.maxReviews}

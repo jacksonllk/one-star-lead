@@ -11,9 +11,6 @@ type ThemeEntry = {
   pitch?: boolean;
   phrase?: string;
   sentence?: string;
-  angle?: string;
-  offer?: string;
-  offerShort?: string;
   keywords: string[];
 };
 
@@ -29,7 +26,7 @@ export type ThemesConfig = {
   praise: PraiseEntry[];
 };
 
-/** A theme that can be the pitch, with its offer already filled for the business type's audience. */
+/** A complaint theme of a business type, with its own wording for describing it. */
 export type PitchTheme = {
   id: string;
   name: string;
@@ -38,11 +35,6 @@ export type PitchTheme = {
   phrase: string;
   /** Fits "{n} of the {M} bad reviews … say {sentence}." */
   sentence: string;
-  angle: string;
-  /** Fits "I {offer}." */
-  offer: string;
-  /** A full clause for the text message, such as "I build text updates for that". */
-  offerShort: string;
   keywords: string[];
 };
 
@@ -71,7 +63,7 @@ const normalise = (s: string) =>
 function buildType(entry: TypeEntry, config: ThemesConfig): BusinessType {
   const themes = entry.themes.map((id): PitchTheme => {
     const t = config.themes[id];
-    if (!t || t.pitch === false || !t.phrase || !t.sentence || !t.angle || !t.offer || !t.offerShort) {
+    if (!t || t.pitch === false || !t.phrase || !t.sentence ) {
       throw new Error(`themes.json: business type "${entry.id}" lists "${id}", which is missing or not a pitch theme`);
     }
     return {
@@ -80,9 +72,6 @@ function buildType(entry: TypeEntry, config: ThemesConfig): BusinessType {
       short: t.short ?? t.name,
       phrase: t.phrase,
       sentence: t.sentence,
-      angle: t.angle,
-      offer: t.offer.replaceAll("{audience}", entry.audience),
-      offerShort: t.offerShort,
       keywords: t.keywords,
     };
   });

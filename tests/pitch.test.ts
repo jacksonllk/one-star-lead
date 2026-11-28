@@ -1,7 +1,6 @@
-// Acceptance test 5: every number in the email and text matches the counts.
+// Theme counting, the top complaint, and which business type a search uses.
 import { describe, expect, it } from "vitest";
-import { countThemes, fillDrafts, pitchTheme, type Labels } from "@/lib/pitch";
-import { DEFAULT_SETTINGS } from "@/lib/settings";
+import { countThemes, pitchTheme, type Labels } from "@/lib/pitch";
 import { allowedThemes, knownSearchTerms, businessTypeFor, THEMES } from "@/lib/themes";
 import type { Review } from "@/lib/types";
 
@@ -48,14 +47,6 @@ describe("themes.json", () => {
         seen.set(t, entry.id);
       }
     }
-  });
-
-  it("fills {audience} in every offer and leaves no placeholder", () => {
-    for (const entry of THEMES.businessTypes) {
-      const { type: set } = businessTypeFor(entry.searchTerms[0] ?? "something unlisted");
-      for (const t of set.themes) expect(t.offer).not.toMatch(/[{}]/);
-    }
-    expect(businessTypeFor("dentists").type.themes.find((t) => t.id === "wait")!.offer).toBe("build wait-time text updates for clinics");
   });
 
   it("matches what people type, including extra words and plurals", () => {
@@ -115,53 +106,5 @@ describe("theme counts", () => {
   it("never picks a shared theme as the pitch", () => {
     const onlyQuality = countThemes(reviews.slice(0, 3), { a: ["Work or service quality"], b: ["Rude or pushy staff"] }, home);
     expect(pitchTheme(onlyQuality, home)).toBeNull();
-  });
-});
-
-describe("drafts (test 5)", () => {
-  const counts = countThemes(reviews, labels, home);
-  const pitch = pitchTheme(counts, home)!;
-  const drafts = fillDrafts(pitch, counts.total, { recentMonths: 12, senderName: "Sam" });
-  const numbers = (s: string) => (s.match(/\d+/g) ?? []).map(Number);
-
-  it("uses the top pitch theme", () => {
-    expect(pitch.theme.name).toBe("Missed or vague arrival times");
-    expect(pitch.count).toBe(4);
-  });
-
-  it("puts only the counted numbers in the email and text", () => {
-    expect(numbers(drafts.subject)).toEqual([4]);
-    // 4 of 9, 12 months, and the 2 in "2-minute demo".
-    expect(numbers(drafts.email)).toEqual([4, 4, 9, 12, 2]);
-    expect(numbers(drafts.text)).toEqual([4, 2]);
-  });
-
-  it("reads exactly as the spec's template", () => {
-    expect(drafts.email).toBe(
-      [
-        "Subject: 4 recent reviews mention missed or vague arrival times",
-        "",
-        "Hi there,",
-        "",
-        "I read your recent Google reviews. 4 of the 9 bad reviews I read from the last 12 months say a visit was missed, or nobody said when the team would arrive.",
-        "",
-        "I build text-message arrival updates for service companies. Want a 2-minute demo?",
-        "",
-        "Sam",
-      ].join("\n"),
-    );
-    expect(drafts.text).toBe(
-      "Hi, I noticed 4 recent reviews mention missed or vague arrival times. I build arrival-time text updates for that. Can I show you a 2-minute demo?",
-    );
-  });
-
-  it("uses the singular for one review and a placeholder when no sender name is set", () => {
-    const one = fillDrafts({ theme: pitch.theme, count: 1 }, 3, DEFAULT_SETTINGS);
-    expect(one.subject).toBe("1 recent review mentions missed or vague arrival times");
-    expect(one.email.endsWith("[Your name]")).toBe(true);
-  });
-
-  it("follows the month setting", () => {
-    expect(fillDrafts(pitch, 9, { recentMonths: 6, senderName: "" }).email).toContain("from the last 6 months");
   });
 });

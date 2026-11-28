@@ -34,5 +34,15 @@ export function ago(iso: string, now: Date): string {
   return `${Math.round(days / 365)} years ago`;
 }
 
-/** "32%": a share from 0 to 1 as a whole percent. */
-export const percent = (share: number) => `${Math.round(share * 100)}%`;
+/**
+ * A share from 0 to 1 in percentage points, as the page shows it: one decimal below 10% ("1.4"), whole from 10% up
+ * ("42"). Rounding 1 of 69 to "1%" would hide that it is 1.4%, half a point more than 1 of 99. One rule everywhere.
+ */
+export function percentPoints(share: number): number {
+  const pts = share * 100;
+  const tenth = Math.round(pts * 10) / 10;
+  return tenth < 10 ? tenth : Math.round(pts);
+}
+
+/** "1.4%", "42%", "0%": a share from 0 to 1 as the page shows it (percentPoints). */
+export const percent = (share: number) => `${percentPoints(share)}%`;

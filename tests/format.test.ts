@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago } from "@/lib/format";
+import { ago, percent } from "@/lib/format";
 
 describe("ago", () => {
   it("counts calendar days, not 24-hour periods", () => {
@@ -50,4 +50,14 @@ describe("matched words in quotes", () => {
     expect(findMatch(text, "never called back")).toBeNull();
     expect(findMatch(text, undefined)).toBeNull();
   });
+
+  it("shows small shares with one decimal, so 1 of 69 reads 1.4%, and larger ones whole", () => {
+    expect(percent(1 / 69)).toBe("1.4%");
+    expect(percent(1 / 99)).toBe("1%");
+    expect(percent(0.0951)).toBe("9.5%");
+    expect(percent(0.0996)).toBe("10%");
+    expect(percent(0.4167)).toBe("42%");
+    expect(percent(0)).toBe("0%");
+  });
 });
+

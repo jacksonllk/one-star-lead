@@ -1,14 +1,11 @@
 {
-  "about": "Complaint themes, and the business types that use them. Edit an angle or offer to sell your own product. {audience} in an offer becomes the business type's audience. Keywords are phrases matched as whole words (a plural ending also matches), or patterns starting with \"re:\". A match right after \"no\", \"not\" or \"never\" in the same sentence does not count. Reviews are read in English (Google's translation is used for other languages). \"short\" is the label in chips and tables, under 24 characters. A theme with \"pitch\": false is counted but never used as the pitch. A search for a business type not listed here uses the \"general\" type. \"praise\" lists what good reviews praise. It is the same for every business type, and only good reviews of 8 words or more are read for it.",
+  "about": "Complaint themes, and the business types that use them. Keywords are phrases matched as whole words (a plural ending also matches), or patterns starting with \"re:\". A match right after \"no\", \"not\" or \"never\" in the same sentence does not count. Reviews are read in English (Google's translation is used for other languages). \"short\" is the label in chips and tables, under 24 characters. A theme with \"pitch\": false is counted like any other but has no wording of its own, so its label names it. A search for a business type not listed here uses the \"general\" type. \"praise\" lists what good reviews praise. It is the same for every business type, and only good reviews of 8 words or more are read for it.",
   "themes": {
     "arrival": {
       "name": "Missed or vague arrival times",
       "short": "Missed arrivals",
       "phrase": "missed or vague arrival times",
       "sentence": "a visit was missed, or nobody said when the team would arrive",
-      "angle": "Automatic arrival-time text updates",
-      "offer": "build text-message arrival updates for {audience}",
-      "offerShort": "I build arrival-time text updates for that",
       "keywords": [
         "no show",
         "no-show",
@@ -76,9 +73,6 @@
       "short": "Long waits",
       "phrase": "long waits",
       "sentence": "they waited much longer than they should have",
-      "angle": "Wait-time text updates",
-      "offer": "build wait-time text updates for {audience}",
-      "offerShort": "I build wait-time text updates for that",
       "keywords": [
         "long wait",
         "wait time",
@@ -107,9 +101,6 @@
       "short": "Slow work",
       "phrase": "work that took longer than promised",
       "sentence": "the work took much longer than they were promised",
-      "angle": "Progress text updates",
-      "offer": "build automatic progress updates for {audience}",
-      "offerShort": "I build progress updates for that",
       "keywords": [
         "took weeks",
         "took months",
@@ -145,9 +136,6 @@
       "short": "Price surprises",
       "phrase": "surprises on the price or the bill",
       "sentence": "the final price was higher than expected or not explained",
-      "angle": "Clear upfront pricing",
-      "offer": "build clear upfront pricing and itemized bills for {audience}",
-      "offerShort": "I build clear pricing and billing tools for that",
       "keywords": [
         "overcharged",
         "overcharge",
@@ -284,9 +272,6 @@
       "short": "No quote follow-up",
       "phrase": "quotes that were never followed up",
       "sentence": "they asked for a quote or estimate and never heard back",
-      "angle": "Quote follow-up reminders",
-      "offer": "build automatic follow-up reminders for open quotes",
-      "offerShort": "I build quote follow-up reminders for that",
       "keywords": [
         "never sent the quote",
         "never sent a quote",
@@ -312,9 +297,6 @@
       "short": "Unanswered calls",
       "phrase": "calls and messages that went unanswered",
       "sentence": "they could not reach anyone by phone or message",
-      "angle": "Missed-call text-back and instant replies",
-      "offer": "build missed-call text-back and instant message replies for {audience}",
-      "offerShort": "I build missed-call text-back for that",
       "keywords": [
         "never called back",
         "never called me back",
@@ -399,9 +381,6 @@
       "short": "Booking problems",
       "phrase": "booking and scheduling problems",
       "sentence": "their booking was lost, mixed up or hard to make",
-      "angle": "Online booking with reminders",
-      "offer": "build online booking with automatic reminders for {audience}",
-      "offerShort": "I build booking with reminders for that",
       "keywords": [
         "double booked",
         "double-booked",
@@ -437,9 +416,6 @@
       "short": "Billing and cancelling",
       "phrase": "billing and cancellation problems",
       "sentence": "they were billed after cancelling, or cancelling was hard",
-      "angle": "Easy online cancellation and billing reminders",
-      "offer": "build easy online cancellation and billing reminders for {audience}",
-      "offerShort": "I build easy cancellation and billing reminders for that",
       "keywords": [
         "cancel my membership",
         "cancelled my membership",
@@ -467,9 +443,6 @@
       "short": "No updates",
       "phrase": "a lack of progress updates",
       "sentence": "nobody told them what was happening or when it would be done",
-      "angle": "Status text updates",
-      "offer": "build automatic status updates for {audience}",
-      "offerShort": "I build status text updates for that",
       "keywords": [
         "no update",
         "no updates",
@@ -496,9 +469,6 @@
       "short": "Repeat problems",
       "phrase": "problems that came back after the work",
       "sentence": "the problem came back after the work was done",
-      "angle": "Follow-up check-in messages",
-      "offer": "build follow-up check-in messages that catch a repeat problem early",
-      "offerShort": "I build follow-up check-ins for that",
       "keywords": [
         "came back",
         "still broken",
@@ -532,9 +502,6 @@
       "short": "Wrong orders",
       "phrase": "wrong or missing orders",
       "sentence": "their order was wrong, missing items or never arrived",
-      "angle": "Order confirmation and tracking messages",
-      "offer": "build order confirmation and tracking messages for {audience}",
-      "offerShort": "I build order tracking messages for that",
       "keywords": [
         "wrong order",
         "order was wrong",
@@ -560,9 +527,6 @@
       "short": "Out of stock",
       "phrase": "items that were out of stock",
       "sentence": "what they came for was out of stock or not as listed",
-      "angle": "Live stock checks online",
-      "offer": "build live stock checks and restock alerts for {audience}",
-      "offerShort": "I build stock checks and restock alerts for that",
       "keywords": [
         "out of stock",
         "sold out",
@@ -583,9 +547,6 @@
       "short": "Refund problems",
       "phrase": "problems with returns and refunds",
       "sentence": "getting a return or refund was slow or refused",
-      "angle": "Simple returns and refund tracking",
-      "offer": "build simple return requests and refund tracking for {audience}",
-      "offerShort": "I build simple returns and refund tracking for that",
       "keywords": [
         "no refund",
         "refused a refund",
@@ -609,9 +570,6 @@
       "short": "Ignored repairs",
       "phrase": "maintenance requests that were ignored",
       "sentence": "repair requests were ignored or took weeks",
-      "angle": "Maintenance request tracking",
-      "offer": "build maintenance request tracking with status updates for {audience}",
-      "offerShort": "I build maintenance request tracking for that",
       "keywords": [
         "maintenance request",
         "maintenance requests",
@@ -636,9 +594,6 @@
       "short": "Crowded or broken",
       "phrase": "crowded classes or broken equipment",
       "sentence": "it was overcrowded or the equipment was broken",
-      "angle": "Class booking with a spot limit",
-      "offer": "build class booking with spot limits for {audience}",
-      "offerShort": "I build class booking with spot limits for that",
       "keywords": [
         "overcrowded",
         "too crowded",
