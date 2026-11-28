@@ -10,6 +10,7 @@ import {
   createSampleApi,
   NEUTRAL,
   OPENERS,
+  OWNER_REPLIES,
   PRAISE_CLOSERS,
   PRAISE_SENTENCES,
   SENTENCES,
@@ -26,7 +27,7 @@ describe("sample review text", () => {
   });
 
   it("never trips the name filter, which would drop the sentence from the quotes", () => {
-    for (const text of [...Object.values(SENTENCES).flat(), ...OPENERS, ...CLOSERS, ...PRAISE_SENTENCES])
+    for (const text of [...Object.values(SENTENCES).flat(), ...OPENERS, ...CLOSERS, ...PRAISE_SENTENCES, ...OWNER_REPLIES.flatMap((r) => r.split(/(?<=[.!?])\s+/))])
       expect([text, namesSomeone(text, new Set())]).toEqual([text, false]);
   });
 

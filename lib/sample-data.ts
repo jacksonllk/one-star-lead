@@ -444,6 +444,22 @@ export const PRAISE_SENTENCES = [
   "High quality materials and a clean finish.",
 ];
 
+/** Owners' replies to bad reviews, shown in the business page's "Owner replied" hover card. */
+export const OWNER_REPLIES = [
+  "We're sorry about the delay. Please call the office so we can make this right.",
+  "Thank you for the feedback. We have shared this with our scheduling team.",
+  "We apologize for the missed appointment. That is not the standard we hold ourselves to.",
+  "We can't find this job in our system. Please reach out with your invoice number.",
+  "Sorry to hear this. Our manager would like to talk with you directly.",
+  "We tried to reach you twice after this. Please give us another chance to fix it.",
+  "This is not how we want any customer to feel. We have refunded the trip fee.",
+  "Thanks for letting us know. We have added more technicians on weekends.",
+  "We understand your frustration. A supervisor will follow up this week.",
+  "We're sorry for the wait. We were very busy that week, and we should have kept you informed.",
+  "Please contact our office directly so we can look into what happened.",
+  "We appreciate the honest review and are going over this with the crew.",
+];
+
 /** What a happy customer adds after the praise. */
 export const PRAISE_CLOSERS = [
   "Highly recommend.",
@@ -534,6 +550,7 @@ function reviewsFor(
   const neutral = deck(random, NEUTRAL);
   const praise = deck(random, PRAISE_SENTENCES);
   const praiseCloser = deck(random, PRAISE_CLOSERS);
+  const reply = deck(random, OWNER_REPLIES);
   const badText = (first: string) => {
     const parts = [sentence(first)];
     if (random() < 0.3) parts.unshift(opener());
@@ -585,7 +602,7 @@ function reviewsFor(
         isLocalGuide: false,
       },
       ...(bad && random() < 0.25
-        ? { response: { date: "a week ago", snippet: "Sorry to hear this." } }
+        ? { response: { date: "a week ago", snippet: reply() } }
         : {}),
       link: null,
       id: `sample-${i}`,

@@ -25,8 +25,14 @@ describe("lead export", () => {
     const rows = exportedLeads(ranked, top.id);
     expect(rows.length).toBeGreaterThan(0);
     for (const r of rows) expect(complaintCount(r.stats, top.id)).toBeGreaterThan(0);
-    const counts = rankForPeriod(rows.map((r) => r.lead), (await sample()).type, new Date(), 6, top.id).map((r) => complaintCount(r.stats, top.id));
-    expect([...counts].sort((a, b) => b - a)).toEqual(counts);
+    // Most mentions first, among the businesses with enough bad reviews and then among the rest, which go last
+    // (lib/stats.ts rankForPeriod).
+    const ranked2 = rankForPeriod(rows.map((r) => r.lead), (await sample()).type, new Date(), 6, top.id);
+    expect(ranked2.map((r) => r.stats.enough)).toEqual([...ranked2.map((r) => r.stats.enough)].sort((a, b) => Number(b) - Number(a)));
+    for (const enough of [true, false]) {
+      const counts = ranked2.filter((r) => r.stats.enough === enough).map((r) => complaintCount(r.stats, top.id));
+      expect([...counts].sort((a, b) => b - a)).toEqual(counts);
+    }
   });
 
   it("fills every column with evidence, numbers in their own columns, and no drafted text", async () => {
