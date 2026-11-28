@@ -2,7 +2,7 @@
 export const REPO_URL = "https://github.com/jacksonllk/one-star-lead";
 
 /** Where a context.dev link sits in the app, so its visits trace to this project. */
-export type LinkSpot = "footer" | "key_step";
+export type LinkSpot = "footer";
 
 /** A link to context.dev tagged with this project and the spot it sits in. No visitor data goes in it. */
 export function contextDevLink(spot: LinkSpot): string {
